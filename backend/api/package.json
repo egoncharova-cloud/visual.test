@@ -1,0 +1,9 @@
+{
+	"name": "backstopjs-api",
+	"type": "module",
+	"private": true,
+	"dependencies": {
+		"express": "^4.19.2",
+		"backstopjs": "^6.3.2"
+	}
+}

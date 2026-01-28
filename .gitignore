@@ -1,0 +1,14 @@
+### base template
+# IDE/редакторы
+.vscode
+.idea
+
+# Системные файлы ОС
+.DS_Store
+Thumbs.db
+
+sftp.json
+/backend/storage/results/*
+/backend/storage/sites/*
+/backend/api/node_modules
+/backend/api/package-lock.json
