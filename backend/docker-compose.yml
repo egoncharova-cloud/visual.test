@@ -11,22 +11,3 @@ services:
       - "${PORT:-5555}:${PORT:-5555}"
     # Поднимать после падения и после перезагрузки хоста; docker compose stop отключает
     restart: unless-stopped
-  frontend:
-    build:
-      context: .
-      dockerfile: frontend.Dockerfile
-    # Скрипт монтируется из репозитория: правки в ../frontend/mbo_main.js
-    # попадают в контейнер сразу, пересборка и рестарт не нужны.
-    volumes:
-      - ../frontend:/usr/share/nginx/html:ro
-    # Порт, на который проксирует системный nginx хоста (сертификат для домена
-    # выпускает он, отдельного ACME-контейнера в проекте нет)
-    ports:
-      - "${FRONTEND_PORT:-15555}:80"
-    # Подставляются в mbo_main.js через envsubst при старте контейнера и при каждой
-    # правке файла. Хост берётся из MBO_HOST — вводится один раз. Скрипт ходит в API
-    # по https, иначе браузер заблокирует запрос со страницы MBO как mixed content.
-    environment:
-      MBO_API_HOST: "https://${MBO_HOST}"
-      MBO_VERSION: "${MBO_VERSION:-0.0.1}"
-    restart: unless-stopped
