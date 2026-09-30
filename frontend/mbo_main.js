@@ -1,7 +1,7 @@
 // Настройки скрипта. Файл раздаётся статикой со своего сервера, поэтому здесь
 // обычные константы — правь их прямо в файле перед выкладкой.
 const VERSION = '0.0.1'
-const API_HOST = 'https://mbo.xstnx.ru'
+const API_HOST = 'http://62.109.15.218:5555'
 const WRAPPER_ID = 'vistest';
 
 console.log(`\x1b[44m\x1b[37m Визуальное тестирование запущено [ver. ${VERSION}] \x1b[0m`);
