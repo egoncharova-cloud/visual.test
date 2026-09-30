@@ -9,6 +9,8 @@ services:
       - ./storage:${STORAGE_DIR:-/storage}
     ports:
       - "${PORT:-5555}:${PORT:-5555}"
+    # Поднимать после падения и после перезагрузки хоста; docker compose stop отключает
+    restart: unless-stopped
   frontend:
     build:
       context: .
@@ -24,3 +26,4 @@ services:
     environment:
       MBO_API_HOST: "${MBO_API_HOST:-http://localhost:5555}"
       MBO_VERSION: "${MBO_VERSION:-0.0.1}"
+    restart: unless-stopped

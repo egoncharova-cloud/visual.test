@@ -23,6 +23,7 @@ cd backend/api && npm install               # локально, только е�
 
 - Нет тестов, линтера, тайпчека и билда. Верификация изменений — вручную: `curl http://localhost:5555/` возвращает `{"status":"im ok"}`.
 - `package-lock.json` в `.gitignore` — зависимости не зафиксированы.
+- Оба сервиса запущены с `restart: unless-stopped` — поднимаются после падения и после перезагрузки хоста; `docker compose stop` их отключает до следующего `up`.
 
 ## API (backend/api/service.js)
 
