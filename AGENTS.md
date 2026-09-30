@@ -8,11 +8,16 @@
   - Собирается в Docker (`Dockerfile`: `node:20` + системные библиотеки Chromium + `npx playwright install`), запускается `docker compose up` на порту **5555**.
   - `backend/storage/` монтируется в контейнер как `/storage` (bind mount, `./storage:/storage`) и содержит рантайм-данные: `sites/<name>/backstop.json`, `results/<name>/{ref,test,report,json_report,reports/<timestamp>}`.
 - `frontend/mbo_main.js` — userscript-подобный скрипт для страницы проекта Redmine. Вставляет кнопки в `.attributes .actions` (соседний блок — `#main-menu .issues.selected`), имя проекта берётся из `href` по regex `/^\/projects\/([^\/]+)\//`.
+  - Раздаётся вторым сервисом compose — `frontend` (`backend/frontend.Dockerfile`, `nginx:alpine`) на порту **15555**: `http://localhost:15555/mbo_main.js`.
+  - `frontend/` монтируется в контейнер (`../frontend:/usr/share/nginx/html:ro`). `frontend-entrypoint.sh` перед стартом nginx прогоняет исходник через `envsubst` (подставляет `${MBO_API_HOST}`, `${MBO_VERSION}`) в `/var/www/generated/mbo_main.js` и раз в секунду сверяет md5 исходника — правка файла на хосте подхватывается сама, рестарт не нужен. Отдаётся именно сгенерированная копия (`location = /mbo_main.js` в `frontend.conf.template`).
+  - Значения `MBO_API_HOST`/`MBO_VERSION` задаются в `backend/.env` (шаблон — `.env.example`) и прокидываются в контейнер через `environment:`. Смена значения в `.env` требует `docker compose up -d frontend` (пересоздание контейнера), правка самого `mbo_main.js` — нет.
+  - Плейсхолдеры `${MBO_*}` в `mbo_main.js:1` при открытии файла напрямую с диска остаются строками — это ожидаемо, в браузер попадает уже подставленная версия.
 
 ## Команды
 
 ```bash
 cd backend && docker compose up --build      # единственный способ запустить: пути в коде абсолютные /storage/...
+cd backend && docker compose up -d frontend # только статика mbo_main.js на :15555
 cd backend/api && npm install               # локально, только если запускаешь вне Docker
 ```
 
@@ -32,7 +37,7 @@ cd backend/api && npm install               # локально, только е�
 ## Квирки, которые легко пропустить
 
 - **Все пути в `service.js` абсолютные и завязаны на `/storage` и порт 5555** — запуск `node service.js` вне Docker-контейнера с compose-mount'ом не заработает.
-- **CORS жёстко зашит** на `https://seo3.altera` (backend/api/service.js:10). Любой другой фронт (в т.ч. локальная отладка) требует правки этой строки. `API_HOST` во фронте (`https://mbo.xstnx.ru`) тоже хардкод — меняется в `frontend/mbo_main.js:2`.
+- **CORS жёстко зашит** на `https://seo3.altera` (backend/api/service.js:10). Любой другой фронт (в т.ч. локальная отладка) требует правки этой строки. `API_HOST` во фронте задаётся через `MBO_API_HOST` в `backend/.env` (хардкод `https://seo3.altera` в service.js и дефолт `http://localhost:5555` в compose должны быть согласованы).
 - **`POST /site/:name/test` не бросает 500** — при падении backstop отдаёт `200` с `result: "differences_found"`. Ошибки логируются только в catch, наружу не возвращаются.
 - **Архив `reports/<timestamp>` копируется в обоих ветках** (успех и catch) — при правке логики отчёта правь обе, иначе `reportUrl` будет битым.
 - `configs/` и `reports/` в `backend/storage/` существуют, но код их не использует.

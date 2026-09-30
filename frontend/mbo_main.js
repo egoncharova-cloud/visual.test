@@ -1,5 +1,7 @@
-const VERSION = '0.0.1'
-const API_HOST = 'https://mbo.xstnx.ru'
+// Значения подставляются из переменных окружения контейнера frontend (envsubst).
+// При открытии файла напрямую с диска остаются плейсхолдеры ${MBO_...}.
+const VERSION = '${MBO_VERSION}'
+const API_HOST = '${MBO_API_HOST}'
 const WRAPPER_ID = 'vistest';
 
 console.log(`\x1b[44m\x1b[37m Визуальное тестирование запущено [ver. ${VERSION}] \x1b[0m`);

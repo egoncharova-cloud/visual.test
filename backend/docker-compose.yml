@@ -9,3 +9,18 @@ services:
       - ./storage:${STORAGE_DIR:-/storage}
     ports:
       - "${PORT:-5555}:${PORT:-5555}"
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend.Dockerfile
+    # Скрипт монтируется из репозитория: правки в ../frontend/mbo_main.js
+    # попадают в контейнер сразу, пересборка и рестарт не нужны.
+    volumes:
+      - ../frontend:/usr/share/nginx/html:ro
+    ports:
+      - "${FRONTEND_PORT:-15555}:80"
+    # Подставляются в mbo_main.js через envsubst при старте контейнера и при каждой
+    # правке файла. Значения берутся из .env рядом с docker-compose.yml.
+    environment:
+      MBO_API_HOST: "${MBO_API_HOST:-http://localhost:5555}"
+      MBO_VERSION: "${MBO_VERSION:-0.0.1}"
