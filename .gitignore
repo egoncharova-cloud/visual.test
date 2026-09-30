@@ -10,5 +10,8 @@ Thumbs.db
 sftp.json
 /backend/storage/results/*
 /backend/storage/sites/*
+# но пустые каталоги хранилища должны попадать в репозиторий
+!/backend/storage/results/.gitkeep
+!/backend/storage/sites/.gitkeep
 /backend/api/node_modules
 /backend/api/package-lock.json

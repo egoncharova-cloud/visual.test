@@ -42,6 +42,7 @@ cd backend/api && npm install               # локально, только е�
 - **`POST /site/:name/test` не бросает 500** — при падении backstop отдаёт `200` с `result: "differences_found"`. Ошибки логируются только в catch, наружу не возвращаются.
 - **Архив `reports/<timestamp>` копируется в обоих ветках** (успех и catch) — при правке логики отчёта правь обе, иначе `reportUrl` будет битым.
 - `configs/` и `reports/` в `backend/storage/` существуют, но код их не использует.
+- **Пустые каталоги `backend/storage/{sites,results,configs,reports}/` держатся в репозитории через `.gitkeep`** — git не умеет хранить пустые папки, а `Dockerfile` делает `COPY ./storage /storage` (без папки сборка падает). В обоих `.gitignore` для `results/*` и `sites/*` есть исключения `!*/.gitkeep` — без них `.gitkeep` отфильтруется.
 - В `frontend` кнопка «Удалить проект» намеренно закомментирована (frontend/mbo_main.js:305).
 - Комментарии и пользовательские тексты в этом репозитории — на русском; придерживаться того же.
 
