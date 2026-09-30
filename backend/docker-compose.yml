@@ -19,40 +19,14 @@ services:
     # попадают в контейнер сразу, пересборка и рестарт не нужны.
     volumes:
       - ../frontend:/usr/share/nginx/html:ro
+    # Порт, на который проксирует системный nginx хоста (сертификат для домена
+    # выпускает он, отдельного ACME-контейнера в проекте нет)
     ports:
       - "${FRONTEND_PORT:-15555}:80"
     # Подставляются в mbo_main.js через envsubst при старте контейнера и при каждой
-    # правке файла. Хост берётся из того же MBO_HOST, что и у прокси, — вводится
-    # один раз; скрипт ходит в API по https, иначе браузер заблокирует как mixed content.
+    # правке файла. Хост берётся из MBO_HOST — вводится один раз. Скрипт ходит в API
+    # по https, иначе браузер заблокирует запрос со страницы MBO как mixed content.
     environment:
       MBO_API_HOST: "https://${MBO_HOST}"
       MBO_VERSION: "${MBO_VERSION:-0.0.1}"
     restart: unless-stopped
-  # Обратный прокси с автоматическим TLS. Нужен, потому что MBO открыт по HTTPS,
-  # а с http:// напрямую браузер блокирует скрипт (Mixed Content).
-  # Хост задаётся один раз в .env (MBO_HOST) — IP или домен; если IP, сертификат
-  # Let's Encrypt выпускается по профилю shortlived, если домен — обычный на 90 дней.
-  # Пробросится только 443: порт 80 на сервере занят системным nginx, и ACME-проверка
-  # идёт через tls-alpn-01 на 443, так что он не нужен. Редиректа http→https тут нет.
-  proxy:
-    image: caddy:2-alpine
-    profiles: ["https"]
-    depends_on:
-      - api
-      - frontend
-    environment:
-      MBO_HOST: "${MBO_HOST}"
-      MBO_ACME_EMAIL: "${ACME_EMAIL:-}"
-    entrypoint: ["/bin/sh", "/proxy-entrypoint.sh"]
-    volumes:
-      - ./Caddyfile.template:/etc/caddy/Caddyfile.template:ro
-      - ./proxy-entrypoint.sh:/proxy-entrypoint.sh:ro
-      - caddy_data:/data
-      - caddy_config:/config
-    ports:
-      - "${PROXY_HTTPS_PORT:-443}:443"
-    restart: unless-stopped
-
-volumes:
-  caddy_data:
-  caddy_config:

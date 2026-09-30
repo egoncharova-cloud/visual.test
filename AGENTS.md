@@ -12,20 +12,16 @@
   - `frontend/` монтируется в контейнер (`../frontend:/usr/share/nginx/html:ro`). `frontend-entrypoint.sh` перед стартом nginx прогоняет исходник через `envsubst` (подставляет `${MBO_API_HOST}`, `${MBO_VERSION}`) в `/var/www/generated/mbo_main.js` и раз в секунду сверяет md5 исходника — правка файла на хосте подхватывается сама, рестарт не нужен. Отдаётся именно сгенерированная копия (`location = /mbo_main.js` в `frontend.conf.template`).
   - Значения `MBO_API_HOST`/`MBO_VERSION` задаются в `backend/.env` (шаблон — `.env.example`) и прокидываются в контейнер через `environment:`. `MBO_API_HOST` собирается в compose как `https://${MBO_HOST}` — хост вводится один раз. Смена значения в `.env` требует `docker compose up -d frontend` (пересоздание контейнера), правка самого `mbo_main.js` — нет.
   - Плейсхолдеры `${MBO_*}` в `mbo_main.js:1` при открытии файла напрямую с диска остаются строками — это ожидаемо, в браузер попадает уже подставленная версия.
-- **HTTPS-прокси (сервис `proxy`, профиль `https`)** — `backend/Caddyfile.template` + `proxy-entrypoint.sh` + `caddy:2-alpine`, автоматический сертификат Let's Encrypt.
-  - Нужен потому, что MBO открыт по HTTPS, и браузер режет `http://.../mbo_main.js` как Mixed Content. Прокси отдаёт и скрипт (`/mbo_main.js` → `frontend:80`), и API/отчёты (всё остальное → `api:5555`).
-  - **Хост вводится один раз** — `MBO_HOST` в `backend/.env`. Это может быть IP или домен; `MBO_API_HOST` во фронте выводится из него, отдельно ничего вводить не нужно.
-  - `proxy-entrypoint.sh` собирает `Caddyfile` из шаблона: если `MBO_HOST` — IP, добавляет блок `tls { issuer acme { profile shortlived; disable_http_challenge } }` (Let's Encrypt выдаёт на IP только 6-дневные сертификаты, и только через `tls-alpn-01`, потому что 80 занят хостовым nginx), если домен — блок не добавляется и Caddy сам выбирает выпускающий центр. ACME-почта (`ACME_EMAIL`) необязательна; пустое значение не ломает конфиг, потому что подстановка идёт скриптом, а не Caddy.
-  - Включается профилем: `docker compose --profile https up -d`. Без профиля `docker compose up` его не поднимает.
-  - **Пробросится только 443. Порт 80 не пробрасывается** — на сервере его держит системный nginx, и трогать его нельзя (обслуживает другие сайты). Проброс Docker идёт через iptables/DNAT, поэтому `tls-alpn-01` на 443 работает, хоть ACME-запрос приходит снаружи. Редиректа `http://` → `https://` для этого IP нет; для MBO он и не нужен, всё подключается по https.
-  - 443 должен быть свободен на сервере и доступен снаружи, иначе сертификат не выпустится. В MBO скрипт подключается как `https://<MBO_HOST>/mbo_main.js`.
+- **HTTPS и домен — вне этого репозитория.** Скрипт подключается в MBO как `https://<домен>/mbo_main.js`; страница MBO открыта по HTTPS, поэтому по `http://` браузер его заблокирует как Mixed Content.
+  - `MBO_HOST` в `backend/.env` — домен, на котором всё это раздаётся. Вводится один раз: из него compose собирает `MBO_API_HOST` для фронта.
+  - Сертификат выпускает **системный nginx хоста** (сервис `proxy` с Caddy и весь ACME-код удалены — выпускать сертификаты в этом проекте не нужно и нечем). Nginx проксирует `/mbo_main.js` на `FRONTEND_PORT` (15555), всё остальное — на `PORT` (5555).
+  - Домен, A/DNS-запись и конфиг nginx с сертификатом настраиваются вне репозитория; в compose остались только два сервиса, `api` и `frontend`.
 
 ## Команды
 
 ```bash
 cd backend && docker compose up --build      # единственный способ запустить: пути в коде абсолютные /storage/...
 cd backend && docker compose up -d frontend # только статика mbo_main.js на :15555
-cd backend && docker compose --profile https up -d # + Caddy с TLS на :443 (нужен MBO_HOST)
 cd backend/api && npm install               # локально, только если запускаешь вне Docker
 ```
 
