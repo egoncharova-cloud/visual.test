@@ -12,12 +12,19 @@
   - `frontend/` монтируется в контейнер (`../frontend:/usr/share/nginx/html:ro`). `frontend-entrypoint.sh` перед стартом nginx прогоняет исходник через `envsubst` (подставляет `${MBO_API_HOST}`, `${MBO_VERSION}`) в `/var/www/generated/mbo_main.js` и раз в секунду сверяет md5 исходника — правка файла на хосте подхватывается сама, рестарт не нужен. Отдаётся именно сгенерированная копия (`location = /mbo_main.js` в `frontend.conf.template`).
   - Значения `MBO_API_HOST`/`MBO_VERSION` задаются в `backend/.env` (шаблон — `.env.example`) и прокидываются в контейнер через `environment:`. Смена значения в `.env` требует `docker compose up -d frontend` (пересоздание контейнера), правка самого `mbo_main.js` — нет.
   - Плейсхолдеры `${MBO_*}` в `mbo_main.js:1` при открытии файла напрямую с диска остаются строками — это ожидаемо, в браузер попадает уже подставленная версия.
+- **HTTPS-прокси (сервис `proxy`, профиль `https`)** — `backend/Caddyfile` + `caddy:2-alpine`, автоматический сертификат Let's Encrypt.
+  - Нужен потому, что MBO открыт по HTTPS, и браузер режет `http://.../mbo_main.js` как Mixed Content. Прокси отдаёт и скрипт (`/mbo_main.js` → `frontend:80`), и API/отчёты (всё остальное → `api:5555`).
+  - Включается профилем: `docker compose --profile https up -d`. Без профиля `docker compose up` его не поднимает.
+  - Перед первым запуском в `backend/.env` указать `MBO_DOMAIN` и сделать A-запись домена на IP сервера; порты 80/443 должны быть доступны снаружи, иначе ACME не пройдёт.
+  - **`MBO_API_HOST` в `.env` должен стать `https://<домен>`**, иначе скрипт, загрузившись по HTTPS, сам упрётся в mixed content на `fetch` (браузер блокирует и его). Аналогично `CORS_ORIGIN` должен содержать домен MBO.
+  - В `Caddyfile` переменные подставляются как `{$ИМЯ}` **без значений по умолчанию** — пустая `ACME_EMAIL`/`ACME_CA` в global-блоке роняет парсинг конфига, поэтому эти строки там закомментированы.
 
 ## Команды
 
 ```bash
 cd backend && docker compose up --build      # единственный способ запустить: пути в коде абсолютные /storage/...
 cd backend && docker compose up -d frontend # только статика mbo_main.js на :15555
+cd backend && docker compose --profile https up -d # + Caddy с TLS на :80/:443 (нужен MBO_DOMAIN)
 cd backend/api && npm install               # локально, только если запускаешь вне Docker
 ```
 

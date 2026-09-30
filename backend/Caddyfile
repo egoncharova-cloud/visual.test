@@ -1,0 +1,33 @@
+# Обратный прокси с автоматическим TLS (Let's Encrypt).
+#
+# Домен подставляется из переменной окружения MBO_DOMAIN (её прокидывает compose).
+# Он должен иметь A-запись на IP этого сервера, а порты 80/443 — быть доступны
+# снаружи, иначе ACME-проверка не пройдёт.
+#
+# Если нужны нестандартные настройки ACME, раскомментируй строки в global-блоке
+# и задай их в .env (ACME_EMAIL, ACME_CA) — но учти, что Caddyfile подставляет
+# переменные только в виде {$ИМЯ}, без значений по умолчанию, поэтому пустые
+# переменные там лучше не использовать.
+{
+	# email admin@example.com
+	# acme_ca https://acme-staging-v02.api.letsencrypt.org/directory
+}
+
+{$MBO_DOMAIN} {
+	encode zstd gzip
+
+	# Скрипт для MBO/Redmine
+	handle /mbo_main.js {
+		reverse_proxy frontend:80
+	}
+
+	# API и статика отчётов
+	handle {
+		reverse_proxy api:5555
+	}
+
+	log {
+		output stdout
+		format console
+	}
+}
