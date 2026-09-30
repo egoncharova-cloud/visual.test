@@ -10,6 +10,31 @@ const showConsole = (data, title = '') => {
 	console.log(data);
 }
 
+/**
+ * Обёртка над fetch: всегда возвращает JSON, при ошибке отдаёт { status: 'error', message }
+ *
+ * @param path
+ * @param options
+ * @returns {Promise<any>}
+ */
+const apiRequest = async (path, options = {}) => {
+	let res;
+	try {
+		res = await fetch(`${API_HOST}${path}`, {
+			headers: { 'Content-Type': 'application/json' },
+			...options,
+		});
+	} catch (e) {
+		return { status: 'error', message: `Нет связи с API: ${e.message}` };
+	}
+
+	try {
+		return await res.json();
+	} catch {
+		return { status: 'error', message: `API вернул не-JSON ответ (HTTP ${res.status})` };
+	}
+}
+
 // Запросы к API
 
 /**
@@ -18,8 +43,7 @@ const showConsole = (data, title = '') => {
  * @returns {Promise<void>}
  */
 const apiCheckStatus = async () => {
-	const res = await fetch(`${API_HOST}/`);
-	const data = await res.json();
+	const data = await apiRequest('/');
 
 	showConsole(data);
 }
@@ -31,11 +55,7 @@ const apiCheckStatus = async () => {
  * @returns {Promise<void>}
  */
 const apiCreateProject = async name => {
-	const res = await fetch(`${API_HOST}/site/${name}`, {
-		method: 'POST',
-		headers: { 'Content-Type': 'application/json' },
-	});
-	const data = await res.json();
+	const data = await apiRequest(`/site/${name}`, { method: 'POST' });
 
 	showConsole(data.message, 'Создание конфига');
 }
@@ -47,29 +67,21 @@ const apiCreateProject = async name => {
  * @returns {Promise<void>}
  */
 const apiCreateReference = async name => {
-	const res = await fetch(`${API_HOST}/site/${name}/reference`, {
-		method: 'POST',
-		headers: { 'Content-Type': 'application/json' },
-	});
-	const data = await res.json();
+	const data = await apiRequest(`/site/${name}/reference`, { method: 'POST' });
 
-	showConsole(data.result === 'reference_created' ? 'Рефернесы отслеживаемых страниц созданы.' : 'Ошибка создания рефернесов', 'Создание рефернеса');
+	showConsole(data.result === 'reference_created' ? 'Рефернесы отслеживаемых страниц созданы.' : (data.message || 'Ошибка создания рефернесов'), 'Создание рефернеса');
 }
 
 /**
  * Запуск проверки
  *
  * @param name
- * @returns {Promise<void>}
+ * @returns {Promise<any>}
  */
 const apiRunTest = async name => {
-	const res = await fetch(`${API_HOST}/site/${name}/test`, {
-		method: 'POST',
-		headers: { 'Content-Type': 'application/json' },
-	});
-	const data = await res.json();
+	const data = await apiRequest(`/site/${name}/test`, { method: 'POST' });
 
-	showConsole(data.summary, 'Запуск проверки');
+	showConsole(data.summary || data.message, 'Запуск проверки');
 
 	return data;
 }
@@ -81,13 +93,9 @@ const apiRunTest = async name => {
  * @returns {Promise<void>}
  */
 const apiApproveChanges = async name => {
-	const res = await fetch(`${API_HOST}/site/${name}/approve`, {
-		method: 'POST',
-		headers: { 'Content-Type': 'application/json' },
-	});
-	const data = await res.json();
+	const data = await apiRequest(`/site/${name}/approve`, { method: 'POST' });
 
-	showConsole(data, 'Подтверждение проверки');
+	showConsole(data);
 }
 
 /**
@@ -97,10 +105,7 @@ const apiApproveChanges = async name => {
  * @returns {Promise<void>}
  */
 const apiDeleteProject = async name => {
-	const res = await fetch(`${API_HOST}/site/${name}`, {
-		method: 'DELETE',
-	});
-	const data = await res.json();
+	const data = await apiRequest(`/site/${name}`, { method: 'DELETE' });
 
 	showConsole(data, 'Удаление проекта');
 }
@@ -190,6 +195,11 @@ const startTest = async (event) => {
 	try {
 		const res = await apiRunTest(name);
 
+		if (!res.reportUrl) {
+			alert(res.message || 'Отчёт не сформирован, проверьте консоль браузера');
+			return;
+		}
+
 		// Проверяем и удаляем существующую кнопку "Открыть отчет"
 		const existingBtn = btn.parentNode.querySelector('button.open-report-btn');
 		if (existingBtn) {
@@ -273,8 +283,7 @@ const startTest = async (event) => {
 	}
 }
 
-const setReference = async (event) => {
-	const name = getProjectName();
+const setReference = async name => {
 	if (!name) {
 		return;
 	}

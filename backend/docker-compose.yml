@@ -8,3 +8,5 @@ services:
       - ./storage:/storage
     ports:
       - "5555:5555"
+    environment:
+      CORS_ORIGIN: "${CORS_ORIGIN:-https://mbo.xstnx.ru}"
