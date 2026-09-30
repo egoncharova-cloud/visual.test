@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1">
+	<title>Документация VRT-сервиса</title>
+	<link rel="stylesheet" href="vendor/vue.css">
+</head>
+<body>
+	<div id="app">Загрузка документации...</div>
+
+	<!--
+		Конфиг ОБЯЗАН идти до подключения docsify.min.js: библиотека читает
+		window.$docsify в момент исполнения скрипта. Если поменять их местами,
+		приложение стартует с настройками по умолчанию и падает с
+		"$docsify is not defined" - молча пропадают поиск и zoom картинок.
+	-->
+	<script>
+		window.$docsify = {
+			name: 'VRT-сервис',
+			nameLink: '/',
+			homepage: 'index.md',
+			loadSidebar: '_sidebar.md',
+			loadNavbar: false,
+			coverpage: false,
+			subMaxLevel: 2,
+			auto2top: true,
+			maxLevel: 4,
+			routerMode: 'hash',
+			search: {
+				placeholder: 'Поиск по документации',
+				noData: 'Ничего не найдено',
+				depth: 3
+			},
+			zoomImage: true
+		};
+	</script>
+
+	<script src="vendor/docsify.min.js"></script>
+	<script src="vendor/search.min.js"></script>
+	<script src="vendor/zoom-image.min.js"></script>
+	<!-- Prism с языками уже вшит в docsify.min.js, отдельно подключать не нужно -->
+</body>
+</html>

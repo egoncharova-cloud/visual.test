@@ -11,17 +11,29 @@
   - **Раздаётся отдельно от бэка, своим сервером** — в compose его больше нет. Подключается в MBO как `https://<домен>/mbo_main.js`; страница MBO открыта по HTTPS, поэтому по `http://` браузер заблокирует скрипт как Mixed Content.
   - Настройки (`VERSION`, `API_HOST`, `WRAPPER_ID`) — **обычные константы в начале файла** (`mbo_main.js:1`), никаких переменных окружения и подстановок: сервиса-фронта в проекте не существует, править прямо в файле перед выкладкой.
   - `API_HOST` обязан быть `https://` — иначе `fetch` со страницы MBO упадёт как mixed content, и должен быть origin, разрешённый в `CORS_ORIGIN` бэка.
+- `docs/` — документация сервиса на **docsify 4**, отдельный контейнер `docs` в том же compose, порт **5050**, закрыт nginx basic-auth.
+
+## Документация (docs/)
+
+- Контент — markdown в `docs/*.md`, рендерится docsify **в браузере**: сборки нет, правка `.md` видна после Ctrl+F5. Тома монтируется в контейнер ro (`../docs:/usr/share/nginx/html:ro`), поэтому пересборка образа не нужна.
+- **Добавить страницу = создать `docs/<имя>.md` + добавить строку в `docs/_sidebar.md`.** Больше нигде регистрировать не нужно.
+- `docs/docker/{Dockerfile,default.conf,entrypoint.sh}` — образ: nginx:alpine + вендоренный docsify из npm-стадии сборки (CDN не используется) + openssl для htpasswd.
+- Авторизация — nginx `auth_basic`; htpasswd генерируется в entrypoint при каждом старте из `DOCS_USER`/`DOCS_PASSWORD` (`.env`). Правила: пароль только ASCII (0x20–0x7E) и без двоеточия, нарушение → отказ старта. Смена пароля = правка `.env` + `docker compose restart docs`.
+- Вендоренные библиотеки лежат в образе в `/usr/share/nginx/vendor` **рядом** с точкой монтирования и раздаются через `location /vendor/ { alias ... }` — если положить их внутрь `html`, bind-mount их перекроет.
+- В `docs/index.html` конфиг `window.$docsify` обязан идти **до** подключения `docsify.min.js` — иначе `$docsify is not defined` и молча пропадает поиск.
+- Prism с языками вшит в `docsify.min.js`, отдельно компоненты подключать не нужно (в docsify 4 их больше нет в `lib/components`).
 
 ## Команды
 
 ```bash
 cd backend && docker compose up --build      # единственный способ запустить: пути в коде абсолютные /storage/...
+cd backend && docker compose up -d docs      # поднять только документацию (5050)
 cd backend/api && npm install               # локально, только если запускаешь вне Docker
 ```
 
-- Нет тестов, линтера, тайпчека и билда. Верификация изменений — вручную: `curl http://localhost:5555/` возвращает `{"status":"im ok"}`.
+- Нет тестов, линтера, тайпчека и билда. Верификация изменений — вручную: `curl http://localhost:5555/` возвращает `{"status":"im ok"}`, `curl -I http://localhost:5050/` — `401`, с логином — `200`.
 - `package-lock.json` в `.gitignore` — зависимости не зафиксированы.
-- Сервис один, запущен с `restart: unless-stopped` — поднимается после падения и после перезагрузки хоста; `docker compose stop` отключает до следующего `up`.
+- Сервисы запущены с `restart: unless-stopped` — поднимаются после падения и после перезагрузки хоста; `docker compose stop` отключает до следующего `up`.
 
 ## API (backend/api/service.js)
 
@@ -42,6 +54,7 @@ cd backend/api && npm install               # локально, только е�
 - `configs/` и `reports/` в `backend/storage/` существуют, но код их не использует.
 - **Пустые каталоги `backend/storage/{sites,results,configs,reports}/` держатся в репозитории через `.gitkeep`** — git не умеет хранить пустые папки, а `Dockerfile` делает `COPY ./storage /storage` (без папки сборка падает). В обоих `.gitignore` для `results/*` и `sites/*` есть исключения `!*/.gitkeep` — без них `.gitkeep` отфильтруется.
 - В `frontend` кнопка «Удалить проект» намеренно закомментирована (frontend/mbo_main.js:305).
+- **Запущенный на сервере контейнер API принадлежит другому compose-проекту** (`mbobackstopjs-api-1`, проект `mbobackstopjs`), а сервис `docs` из этого репозитория поднят как проект `backend`. `docker compose up` из `backend/` попытается создать ещё один API на занятом 5555 — поднимать только `docker compose up -d docs` либо развести проекты по имени.
 - Комментарии и пользовательские тексты в этом репозитории — на русском; придерживаться того же.
 
 ## Стиль
