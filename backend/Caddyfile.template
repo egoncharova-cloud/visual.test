@@ -1,0 +1,30 @@
+# Обратный прокси с автоматическим TLS (Let's Encrypt).
+#
+# Собирается из Caddyfile.template скриптом proxy-entrypoint.sh: хост берётся из
+# единственной переменной MBO_HOST (IP или домен), а блок tls подставляется
+# автоматически. Сертификаты на IP Let's Encrypt выдаёт только по профилю
+# shortlived (срок ~6 дней, автообновление), для домена Caddy сам выберет
+# выпускающий центр и возьмёт классический профиль (90 дней).
+{
+__ACME_EMAIL__
+}
+
+{$MBO_HOST} {
+__TLS__
+	encode zstd gzip
+
+	# Скрипт для MBO/Redmine
+	handle /mbo_main.js {
+		reverse_proxy frontend:80
+	}
+
+	# API и статика отчётов
+	handle {
+		reverse_proxy api:5555
+	}
+
+	log {
+		output stdout
+		format console
+	}
+}

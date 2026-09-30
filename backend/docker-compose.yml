@@ -22,15 +22,17 @@ services:
     ports:
       - "${FRONTEND_PORT:-15555}:80"
     # Подставляются в mbo_main.js через envsubst при старте контейнера и при каждой
-    # правке файла. Значения берутся из .env рядом с docker-compose.yml.
+    # правке файла. Хост берётся из того же MBO_HOST, что и у прокси, — вводится
+    # один раз; скрипт ходит в API по https, иначе браузер заблокирует как mixed content.
     environment:
-      MBO_API_HOST: "${MBO_API_HOST:-http://localhost:5555}"
+      MBO_API_HOST: "https://${MBO_HOST}"
       MBO_VERSION: "${MBO_VERSION:-0.0.1}"
     restart: unless-stopped
   # Обратный прокси с автоматическим TLS. Нужен, потому что MBO открыт по HTTPS,
   # а с http:// напрямую браузер блокирует скрипт (Mixed Content).
-  # Перед запуском укажи MBO_DOMAIN в .env и сделай A-запись домена на IP сервера.
-  # Без MBO_DOMAIN поднимется на localhost с внутренним самоподписанным сертификатом.
+  # Хост задаётся один раз в .env (MBO_HOST) — IP или домен; если IP, сертификат
+  # Let's Encrypt выпускается по профилю shortlived, если домен — обычный на 90 дней.
+  # Порты 80/443 должны быть доступны снаружи, иначе ACME не пройдёт.
   proxy:
     image: caddy:2-alpine
     profiles: ["https"]
@@ -38,9 +40,12 @@ services:
       - api
       - frontend
     environment:
-      MBO_DOMAIN: "${MBO_DOMAIN:-localhost}"
+      MBO_HOST: "${MBO_HOST}"
+      MBO_ACME_EMAIL: "${ACME_EMAIL:-}"
+    entrypoint: ["/bin/sh", "/proxy-entrypoint.sh"]
     volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./Caddyfile.template:/etc/caddy/Caddyfile.template:ro
+      - ./proxy-entrypoint.sh:/proxy-entrypoint.sh:ro
       - caddy_data:/data
       - caddy_config:/config
     ports:
