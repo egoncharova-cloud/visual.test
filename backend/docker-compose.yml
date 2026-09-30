@@ -32,7 +32,8 @@ services:
   # а с http:// напрямую браузер блокирует скрипт (Mixed Content).
   # Хост задаётся один раз в .env (MBO_HOST) — IP или домен; если IP, сертификат
   # Let's Encrypt выпускается по профилю shortlived, если домен — обычный на 90 дней.
-  # Порты 80/443 должны быть доступны снаружи, иначе ACME не пройдёт.
+  # Пробросится только 443: порт 80 на сервере занят системным nginx, и ACME-проверка
+  # идёт через tls-alpn-01 на 443, так что он не нужен. Редиректа http→https тут нет.
   proxy:
     image: caddy:2-alpine
     profiles: ["https"]
@@ -49,7 +50,6 @@ services:
       - caddy_data:/data
       - caddy_config:/config
     ports:
-      - "${PROXY_HTTP_PORT:-80}:80"
       - "${PROXY_HTTPS_PORT:-443}:443"
     restart: unless-stopped
 

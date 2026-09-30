@@ -7,8 +7,10 @@ TPL=/etc/caddy/Caddyfile.template
 OUT=/etc/caddy/Caddyfile
 
 # Сертификаты на IP Let's Encrypt выдаёт только по профилю shortlived (~6 дней),
-# поэтому для IP указываем issuer явно. Для домена (и для localhost при локальной
-# отладке) блок tls не нужен — Caddy сам подберёт выпускающий центр.
+# поэтому для IP указываем issuer явно. Проверка отключается http-01: порт 80 на
+# сервере занят системным nginx, и LE всё равно пришлось бы падать на 404 — сразу
+# идём по tls-alpn-01 на 443. Для домена (и для localhost при локальной отладке)
+# блок tls не нужен — Caddy сам подберёт выпускающий центр.
 case "$MBO_HOST" in
 	'' | *[!0-9.]* )
 		TLS_BLOCK='' ;;
@@ -16,6 +18,7 @@ case "$MBO_HOST" in
 		TLS_BLOCK='	tls {
 		issuer acme {
 			profile shortlived
+			disable_http_challenge
 		}
 	}' ;;
 esac

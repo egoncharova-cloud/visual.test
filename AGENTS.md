@@ -15,16 +15,17 @@
 - **HTTPS-прокси (сервис `proxy`, профиль `https`)** — `backend/Caddyfile.template` + `proxy-entrypoint.sh` + `caddy:2-alpine`, автоматический сертификат Let's Encrypt.
   - Нужен потому, что MBO открыт по HTTPS, и браузер режет `http://.../mbo_main.js` как Mixed Content. Прокси отдаёт и скрипт (`/mbo_main.js` → `frontend:80`), и API/отчёты (всё остальное → `api:5555`).
   - **Хост вводится один раз** — `MBO_HOST` в `backend/.env`. Это может быть IP или домен; `MBO_API_HOST` во фронте выводится из него, отдельно ничего вводить не нужно.
-  - `proxy-entrypoint.sh` собирает `Caddyfile` из шаблона: если `MBO_HOST` — IP, добавляет блок `tls { issuer acme { profile shortlived } }` (Let's Encrypt выдаёт на IP только 6-дневные сертификаты), если домен — блок не добавляется и Caddy сам выбирает выпускающий центр. ACME-почта (`ACME_EMAIL`) необязательна; пустое значение не ломает конфиг, потому что подстановка идёт скриптом, а не Caddy.
+  - `proxy-entrypoint.sh` собирает `Caddyfile` из шаблона: если `MBO_HOST` — IP, добавляет блок `tls { issuer acme { profile shortlived; disable_http_challenge } }` (Let's Encrypt выдаёт на IP только 6-дневные сертификаты, и только через `tls-alpn-01`, потому что 80 занят хостовым nginx), если домен — блок не добавляется и Caddy сам выбирает выпускающий центр. ACME-почта (`ACME_EMAIL`) необязательна; пустое значение не ломает конфиг, потому что подстановка идёт скриптом, а не Caddy.
   - Включается профилем: `docker compose --profile https up -d`. Без профиля `docker compose up` его не поднимает.
-  - Порты 80/443 должны быть доступны снаружи, иначе ACME-проверка не пройдёт. В MBO скрипт подключается как `https://<MBO_HOST>/mbo_main.js`.
+  - **Пробросится только 443. Порт 80 не пробрасывается** — на сервере его держит системный nginx, и трогать его нельзя (обслуживает другие сайты). Проброс Docker идёт через iptables/DNAT, поэтому `tls-alpn-01` на 443 работает, хоть ACME-запрос приходит снаружи. Редиректа `http://` → `https://` для этого IP нет; для MBO он и не нужен, всё подключается по https.
+  - 443 должен быть свободен на сервере и доступен снаружи, иначе сертификат не выпустится. В MBO скрипт подключается как `https://<MBO_HOST>/mbo_main.js`.
 
 ## Команды
 
 ```bash
 cd backend && docker compose up --build      # единственный способ запустить: пути в коде абсолютные /storage/...
 cd backend && docker compose up -d frontend # только статика mbo_main.js на :15555
-cd backend && docker compose --profile https up -d # + Caddy с TLS на :80/:443 (нужен MBO_HOST)
+cd backend && docker compose --profile https up -d # + Caddy с TLS на :443 (нужен MBO_HOST)
 cd backend/api && npm install               # локально, только если запускаешь вне Docker
 ```
 
