@@ -1,12 +1,11 @@
-version: "3.9"
-
 services:
   api:
     build: .
     working_dir: /app
+    # Настройки читаются из .env рядом с этим файлом (шаблон — .env.example)
+    env_file:
+      - .env
     volumes:
-      - ./storage:/storage
+      - ./storage:${STORAGE_DIR:-/storage}
     ports:
-      - "5555:5555"
-    environment:
-      CORS_ORIGIN: "${CORS_ORIGIN:-https://mbo.xstnx.ru}"
+      - "${PORT:-5555}:${PORT:-5555}"

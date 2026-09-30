@@ -12,3 +12,6 @@ sftp.json
 /storage/sites/*
 /api/node_modules
 /api/package-lock.json
+
+# Локальная конфигурация с кредами (шаблон — .env.example)
+.env

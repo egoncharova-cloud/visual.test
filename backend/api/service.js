@@ -5,8 +5,11 @@ import path from "path";
 
 const app = express();
 
+/* Настройки приходят из .env (docker-compose.yml → env_file) */
 const PORT = process.env.PORT || 5555;
-const SITES_DIR = "/storage/sites";
+const STORAGE_DIR = process.env.STORAGE_DIR || "/storage";
+const SITES_DIR = path.join(STORAGE_DIR, "sites");
+const RESULTS_DIR = path.join(STORAGE_DIR, "results");
 const ALLOWED_ORIGINS = (process.env.CORS_ORIGIN || "https://seo3.altera")
 	.split(",")
 	.map(o => o.trim())
@@ -15,8 +18,15 @@ const NAME_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
 // CORS
 app.use((req, res, next) => {
-	res.header("Access-Control-Allow-Origin", ALLOWED_ORIGINS.join(", "));
 	res.header("Vary", "Origin");
+	if (ALLOWED_ORIGINS.includes("*")) {
+		res.header("Access-Control-Allow-Origin", "*");
+	} else {
+		const origin = req.headers.origin;
+		if (origin && ALLOWED_ORIGINS.includes(origin)) {
+			res.header("Access-Control-Allow-Origin", origin);
+		}
+	}
 	res.header("Access-Control-Allow-Methods", "GET,POST,DELETE,OPTIONS");
 	res.header("Access-Control-Allow-Headers", "Content-Type, Authorization");
 	if (req.method === "OPTIONS") {
@@ -26,7 +36,7 @@ app.use((req, res, next) => {
 });
 
 app.use(express.json());
-app.use("/results", express.static("/storage/results"));
+app.use("/results", express.static(RESULTS_DIR));
 
 const sitePath = name => path.join(SITES_DIR, name, "backstop.json");
 
@@ -76,7 +86,7 @@ const copyDir = async (src, dest) => {
  * @returns {Promise<string|null>} reportUrl либо null, если архив не собрался
  */
 const archiveReport = async (name, timestamp) => {
-	const siteResultsDir = path.join("/storage/results", name);
+	const siteResultsDir = path.join(RESULTS_DIR, name);
 	const dstReportDir = path.join(siteResultsDir, "reports", timestamp, "report");
 	const dstRefDir = path.join(siteResultsDir, "reports", timestamp, "ref");
 
@@ -104,7 +114,7 @@ const archiveReport = async (name, timestamp) => {
 const readJsonReport = async name => {
 	try {
 		const raw = await fs.readFile(
-			path.join("/storage/results", name, "json_report", "jsonReport.json"),
+			path.join(RESULTS_DIR, name, "json_report", "jsonReport.json"),
 			"utf-8"
 		);
 		return JSON.parse(raw);
@@ -199,10 +209,10 @@ app.post("/site/:name", validateName, async (req, res) => {
 					{ label: "main", url: "https://www.site.ru/", delay: 10000, hideSelectors: [] }
 				],
 				paths: {
-					bitmaps_reference: `/storage/results/${name}/ref`,
-					bitmaps_test: `/storage/results/${name}/test`,
-					html_report: `/storage/results/${name}/report`,
-					json_report: `/storage/results/${name}/json_report`
+					bitmaps_reference: `${RESULTS_DIR}/${name}/ref`,
+					bitmaps_test: `${RESULTS_DIR}/${name}/test`,
+					html_report: `${RESULTS_DIR}/${name}/report`,
+					json_report: `${RESULTS_DIR}/${name}/json_report`
 				},
 				report: ["browser", "json"],
 				engine: "playwright",
