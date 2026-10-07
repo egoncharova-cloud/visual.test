@@ -51,16 +51,18 @@ const validateName = (req, res, next) => {
 	next();
 };
 
-/* Проверка, что конфиг проекта существует */
+/* Проверка, что конфиг проекта существует.
+ * Именно fs.access, а не sitePath(...).then: sitePath возвращает строку,
+ * а не Promise — вызов .then на ней даёт "sitePath(...).then is not a function" */
 const requireConfig = (req, res, next) => {
-	sitePath(req.params.name)
-		.then(p => fs.access(p).then(() => next(), () => {
+	fs.access(sitePath(req.params.name))
+		.then(() => next())
+		.catch(() => {
 			res.status(404).json({
 				status: "error",
 				message: `Проект ${req.params.name} не найден. Сначала создайте его.`
 			});
-		}))
-		.catch(e => next(e));
+		});
 };
 
 /* Блокировка параллельных запусков backstop по одному проекту */
