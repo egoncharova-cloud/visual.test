@@ -9,6 +9,186 @@ const WRAPPER_ID = 'vistest';
 console.log(`\x1b[44m\x1b[37m Визуальное тестирование запущено [ver. ${VERSION}] \x1b[0m`);
 
 
+/**
+ * Стили кнопок и окна отчёта — в тон страницы MBO.
+ *
+ * Оформление снято с темы сайта (Redmine + тема gitmike): плоские кнопки с
+ * белым текстом и скруглением 2px, синяя кнопка действия, серая второстепенная,
+ * зелёная подтверждение, шапка карточки голубевато-серая с рамкой, ссылки
+ * синие, рамки #c8ccd0.
+ *
+ * Стили добавляются один раз тегом <style> и ограничены селекторами #vistest и
+ * .vrt-report, поэтому страницу MBO не затрагивают.
+ *
+ * @returns {void}
+ */
+const injectStyles = () => {
+	if (document.getElementById('vistest-styles')) {
+		return;
+	}
+
+	const style = document.createElement('style');
+	style.id = 'vistest-styles';
+	style.textContent = `
+		#vistest, .vrt-report {
+			--vrt-blue: #4a7fbb;
+			--vrt-blue-dark: #3a6699;
+			--vrt-green: #5cb85c;
+			--vrt-green-dark: #4ca64c;
+			--vrt-grey: #a0a6ac;
+			--vrt-grey-dark: #8b9197;
+			--vrt-orange: #e9a13b;
+			--vrt-orange-dark: #d18f2c;
+			--vrt-border: #c8ccd0;
+			--vrt-head-bg: #dfe7ef;
+			--vrt-panel-bg: #fbfce8;
+			--vrt-title: #16324f;
+			--vrt-text: #333;
+		}
+
+		#vistest {
+			display: flex;
+			flex-wrap: wrap;
+			align-items: center;
+			gap: 6px;
+			margin-top: 10px;
+			padding: 8px 10px;
+			background: var(--vrt-panel-bg);
+			border: 1px solid var(--vrt-border);
+			border-radius: 3px;
+		}
+
+		#vistest .vrt-caption {
+			margin-right: 6px;
+			font-size: 12px;
+			font-weight: bold;
+			color: var(--vrt-title);
+		}
+
+		#vistest button {
+			padding: 4px 10px;
+			font-size: 12px;
+			line-height: 16px;
+			color: #fff;
+			background: var(--vrt-blue);
+			border: none;
+			border-radius: 2px;
+			cursor: pointer;
+		}
+
+		#vistest button:hover {
+			background: var(--vrt-blue-dark);
+		}
+
+		#vistest button:disabled {
+			background: var(--vrt-grey);
+			cursor: default;
+		}
+
+		/* Цветовые варианты кнопок — как на сайте: синий (действие),
+		 * серый (второстепенное), зелёный (подтверждение), оранжевый (отчёт) */
+		#vistest button.vrt-grey { background: var(--vrt-grey); }
+		#vistest button.vrt-grey:hover { background: var(--vrt-grey-dark); }
+
+		#vistest button.vrt-green { background: var(--vrt-green); }
+		#vistest button.vrt-green:hover { background: var(--vrt-green-dark); }
+
+		#vistest button.vrt-orange { background: var(--vrt-orange); }
+		#vistest button.vrt-orange:hover { background: var(--vrt-orange-dark); }
+
+		/* Индикатор запроса: текстовый emoji наследует цвет кнопки */
+		#vistest .vrt-loading {
+			margin-right: 4px;
+			font-size: 12px;
+		}
+
+		.vrt-report {
+			position: fixed;
+			top: 0;
+			left: 0;
+			z-index: 9999;
+			display: flex;
+			align-items: center;
+			justify-content: center;
+			width: 100vw;
+			height: 100vh;
+			background: rgba(0, 0, 0, 0.65);
+		}
+
+		.vrt-report__box {
+			display: flex;
+			flex-direction: column;
+			width: 92vw;
+			max-width: 1400px;
+			height: 88vh;
+			overflow: hidden;
+			background: #fff;
+			border: 1px solid var(--vrt-border);
+			border-radius: 3px;
+			box-shadow: 0 2px 12px rgba(0, 0, 0, 0.4);
+			font-family: inherit;
+		}
+
+		/* Шапка окна повторяет шапку карточки задачи на странице */
+		.vrt-report__head {
+			display: flex;
+			flex-shrink: 0;
+			align-items: center;
+			gap: 12px;
+			padding: 8px 12px;
+			background: var(--vrt-head-bg);
+			border-bottom: 1px solid var(--vrt-border);
+		}
+
+		.vrt-report__title {
+			font-size: 14px;
+			font-weight: bold;
+			color: var(--vrt-title);
+		}
+
+		.vrt-report__meta {
+			font-size: 12px;
+			color: var(--vrt-text);
+		}
+
+		.vrt-report__meta b { font-weight: bold; }
+
+		.vrt-report__meta .vrt-ok { color: var(--vrt-green-dark); }
+		.vrt-report__meta .vrt-fail { color: #c0392b; }
+
+		.vrt-report__actions {
+			display: flex;
+			gap: 6px;
+			margin-left: auto;
+		}
+
+		.vrt-report__actions button {
+			padding: 4px 12px;
+			font-size: 12px;
+			line-height: 16px;
+			color: #fff;
+			border: none;
+			border-radius: 2px;
+			cursor: pointer;
+		}
+
+		.vrt-report__actions .vrt-green { background: var(--vrt-green); }
+		.vrt-report__actions .vrt-green:hover { background: var(--vrt-green-dark); }
+
+		.vrt-report__actions .vrt-grey { background: var(--vrt-grey); }
+		.vrt-report__actions .vrt-grey:hover { background: var(--vrt-grey-dark); }
+
+		.vrt-report__frame {
+			flex: 1;
+			width: 100%;
+			border: none;
+		}
+	`;
+
+	document.head.appendChild(style);
+}
+
+
 const showConsole = (data, title = '') => {
 	console.log(`\x1b[41m\x1b[37m (Ответ API) ${title}: \x1b[0m`);
 	console.log(data);
@@ -116,15 +296,59 @@ const apiDeleteProject = async name => {
 
 
 
-// Выводим кнопки на старницу
-const addBtn = (name, callback) => {
-	let mboDiv = document.getElementById(WRAPPER_ID);
+/**
+ * Добавить кнопку в блок на странице проекта.
+ *
+ * @param {string} name - подпись
+ * @param {Function} callback - обработчик клика
+ * @param {string} [variant] - 'grey' | 'green' | 'orange', без него синяя
+ * @param {string} [className] - дополнительный класс
+ * @returns {HTMLButtonElement}
+ */
+const addBtn = (name, callback, variant = '', className = '') => {
+	const mboDiv = document.getElementById(WRAPPER_ID);
 
 	const btn = document.createElement('button');
 	btn.textContent = name;
+	// Префикс vrt- обязателен: без него классvariant попал бы в стили
+	// самой страницы MBO — там .green и .orange тоже используются
+	btn.className = [variant && 'vrt-' + variant, className].filter(Boolean).join(' ');
 	btn.addEventListener('click', callback);
 
 	mboDiv.appendChild(btn);
+
+	return btn;
+}
+
+/**
+ * Вставка индикатора 🔄 в кнопку на время запроса.
+ *
+ * @param {HTMLButtonElement} btn
+ * @returns {void}
+ */
+const setLoading = btn => {
+	// Повторный вызов не должен плодить индикаторы: кнопка остаётся
+	// заблокированной, но событие может прийти и из других обработчиков
+	if (btn.querySelector('.vrt-loading')) {
+		return;
+	}
+
+	const span = document.createElement('span');
+	span.className = 'vrt-loading';
+	span.textContent = '🔄';
+	btn.insertBefore(span, btn.firstChild);
+	btn.disabled = true;
+}
+
+/**
+ * Снятие индикатора 🔄 с кнопки.
+ *
+ * @param {HTMLButtonElement} btn
+ * @returns {void}
+ */
+const clearLoading = btn => {
+	btn.querySelector('.vrt-loading')?.remove();
+	btn.disabled = false;
 }
 
 const getProjectName = () => {
@@ -151,14 +375,12 @@ const addProject = async (event) => {
 	}
 
 	const btn = event.currentTarget;
-	const loadingSpan = document.createElement('span');
-	loadingSpan.textContent = ' 🔄';
-	btn.insertBefore(loadingSpan, btn.firstChild);
+	setLoading(btn);
 
 	try {
 		await apiCreateProject(name);
 	} finally {
-		btn.removeChild(loadingSpan);
+		clearLoading(btn);
 	}
 }
 
@@ -174,15 +396,116 @@ const createReference = async (event) => {
 	}
 
 	const btn = event.currentTarget;
-	const loadingSpan = document.createElement('span');
-	loadingSpan.textContent = ' 🔄';
-	btn.insertBefore(loadingSpan, btn.firstChild);
+	setLoading(btn);
 
 	try {
 		await apiCreateReference(name);
 	} finally {
-		btn.removeChild(loadingSpan);
+		clearLoading(btn);
 	}
+}
+
+/**
+ * Открыть окно с HTML-отчётом BackstopJS.
+ *
+ * Разметка и оформление повторяют карточку задачи на странице MBO: рамка,
+ * голубевато-серая шапка с названием проекта и кнопками справа, iframe ниже.
+ *
+ * @param {string} name - код проекта в Redmine
+ * @param {object} res - ответ POST /site/:name/test
+ * @returns {void}
+ */
+const openReport = (name, res) => {
+	const overlay = document.createElement('div');
+	overlay.className = 'vrt-report';
+
+	const box = document.createElement('div');
+	box.className = 'vrt-report__box';
+
+	const head = document.createElement('div');
+	head.className = 'vrt-report__head';
+
+	const title = document.createElement('span');
+	title.className = 'vrt-report__title';
+	title.textContent = `Отчёт визуального тестирования — ${name}`;
+
+	// Итоги прогона под заголовком: без них окно выглядит пустым, хотя
+	// самое важное — сколько расхождений — осталось в консоли
+	const meta = document.createElement('span');
+	meta.className = 'vrt-report__meta';
+
+	const total = document.createElement('b');
+	total.textContent = String(res.total ?? 0);
+	meta.appendChild(total);
+	meta.appendChild(document.createTextNode(' проверок'));
+
+	if (res.failed) {
+		meta.appendChild(document.createTextNode(' • '));
+		const failed = document.createElement('span');
+		failed.className = 'vrt-fail';
+		failed.textContent = `различий: ${res.failed}`;
+		meta.appendChild(failed);
+	} else {
+		meta.appendChild(document.createTextNode(' • '));
+		const ok = document.createElement('span');
+		ok.className = 'vrt-ok';
+		ok.textContent = `различий нет`;
+		meta.appendChild(ok);
+	}
+
+	const actions = document.createElement('div');
+	actions.className = 'vrt-report__actions';
+
+	const approveBtn = document.createElement('button');
+	approveBtn.className = 'vrt-green';
+	approveBtn.textContent = 'Принять изменения';
+	approveBtn.addEventListener('click', async () => {
+		approveBtn.disabled = true;
+		await setReference(name);
+		overlay.remove();
+		alert('Изменения приняты');
+	});
+
+	const closeBtn = document.createElement('button');
+	closeBtn.className = 'vrt-grey';
+	closeBtn.textContent = 'Закрыть';
+	closeBtn.addEventListener('click', () => {
+		overlay.remove();
+	});
+
+	// Escape закрывает окно — привычно для модальных окон и не требует мыши
+	const onKeyDown = e => {
+		if (e.key === 'Escape') {
+			overlay.remove();
+			document.removeEventListener('keydown', onKeyDown);
+		}
+	};
+	document.addEventListener('keydown', onKeyDown);
+
+	actions.appendChild(approveBtn);
+	actions.appendChild(closeBtn);
+
+	head.appendChild(title);
+	head.appendChild(meta);
+	head.appendChild(actions);
+
+	const iframe = document.createElement('iframe');
+	iframe.className = 'vrt-report__frame';
+	iframe.src = `${API_HOST}${res.reportUrl}`;
+
+	box.appendChild(head);
+	box.appendChild(iframe);
+	overlay.appendChild(box);
+
+	// Клик по затемнению (но не по самому окну) тоже закрывает
+	overlay.addEventListener('click', e => {
+		if (e.target === overlay) {
+			overlay.remove();
+			document.removeEventListener('keydown', onKeyDown);
+		}
+	});
+
+	document.body.appendChild(overlay);
 }
 
 const startTest = async (event) => {
@@ -192,9 +515,7 @@ const startTest = async (event) => {
 	}
 
 	const btn = event.currentTarget;
-	const loadingSpan = document.createElement('span');
-	loadingSpan.textContent = ' 🔄';
-	btn.insertBefore(loadingSpan, btn.firstChild);
+	setLoading(btn);
 
 	try {
 		const res = await apiRunTest(name);
@@ -205,85 +526,14 @@ const startTest = async (event) => {
 		}
 
 		// Проверяем и удаляем существующую кнопку "Открыть отчет"
-		const existingBtn = btn.parentNode.querySelector('button.open-report-btn');
+		const existingBtn = document.querySelector('#' + WRAPPER_ID + ' button.open-report-btn');
 		if (existingBtn) {
 			existingBtn.remove();
 		}
 
-		const openReportBtn = document.createElement('button');
-		openReportBtn.textContent = 'Открыть отчет';
-		openReportBtn.classList.add('open-report-btn');
-
-		openReportBtn.addEventListener('click', () => {
-			const overlay = document.createElement('div');
-			overlay.style.position = 'fixed';
-			overlay.style.top = '0';
-			overlay.style.left = '0';
-			overlay.style.width = '100vw';
-			overlay.style.height = '100vh';
-			overlay.style.backgroundColor = 'rgba(0,0,0,0.7)';
-			overlay.style.display = 'flex';
-			overlay.style.justifyContent = 'center';
-			overlay.style.alignItems = 'center';
-			overlay.style.zIndex = '9999';
-
-			const container = document.createElement('div');
-			container.style.position = 'relative';
-			container.style.width = '80vw';
-			container.style.height = '80vh';
-			container.style.backgroundColor = '#fff';
-			container.style.borderRadius = '8px';
-			container.style.overflow = 'hidden';
-			container.style.boxShadow = '0 0 10px rgba(0,0,0,0.5)';
-
-			const closeBtn = document.createElement('button');
-			closeBtn.textContent = 'Закрыть';
-			closeBtn.style.position = 'absolute';
-			closeBtn.style.top = '10px';
-			closeBtn.style.right = '10px';
-			closeBtn.style.zIndex = '10000';
-			closeBtn.style.padding = '5px 10px';
-			closeBtn.style.cursor = 'pointer';
-
-			closeBtn.addEventListener('click', () => {
-				document.body.removeChild(overlay);
-			});
-
-			const contentWrapper = document.createElement('div');
-			contentWrapper.style.position = 'relative';
-			contentWrapper.style.width = '100%';
-			contentWrapper.style.height = '100%';
-			contentWrapper.style.display = 'flex';
-			contentWrapper.style.flexDirection = 'column';
-
-			const approveBtn = document.createElement('button');
-			approveBtn.textContent = 'Принять изменения';
-			approveBtn.style.marginRight = '100px';
-			approveBtn.style.alignSelf = 'flex-end';
-			approveBtn.style.zIndex = '10001';
-
-			approveBtn.addEventListener('click', async () => {
-				await setReference(name);
-				alert('Изменения приняты');
-			});
-
-			const iframe = document.createElement('iframe');
-			iframe.src = `${API_HOST}${res.reportUrl}`;
-			iframe.style.flexGrow = '1';
-			iframe.style.border = 'none';
-
-			contentWrapper.appendChild(approveBtn);
-			contentWrapper.appendChild(iframe);
-
-			container.appendChild(closeBtn);
-			container.appendChild(contentWrapper);
-			overlay.appendChild(container);
-			document.body.appendChild(overlay);
-		});
-
-		btn.insertAdjacentElement('afterend', openReportBtn);
+		addBtn('Открыть отчёт', () => openReport(name, res), 'orange', 'open-report-btn');
 	} finally {
-		btn.removeChild(loadingSpan);
+		clearLoading(btn);
 	}
 }
 
@@ -296,26 +546,33 @@ const setReference = async name => {
 }
 
 const init = () => {
+	injectStyles();
+
 	const actionsElem = document.querySelector('.attributes .actions');
 
 	let mboDiv = document.getElementById(WRAPPER_ID);
 	if (!mboDiv) {
 		mboDiv = document.createElement('div');
 		mboDiv.id = WRAPPER_ID;
-		mboDiv.style.paddingTop = '10px';
-		mboDiv.style.paddingBottom = '10px';
-		mboDiv.style.display = 'flex';
-		mboDiv.style.gap = '10px';
-		mboDiv.style.marginTop = '10px';
 		actionsElem.insertAdjacentElement('afterend', mboDiv);
+
+		// Подпись блока, чтобы кнопки не висели без контекста
+		const caption = document.createElement('span');
+		caption.className = 'vrt-caption';
+		caption.textContent = 'Визуальное тестирование:';
+		mboDiv.appendChild(caption);
+	} else {
+		// Блок уже есть (повторный вызов init на той же странице) —
+		// второй набор кнопок пользователю не нужен
+		return;
 	}
 
 	addBtn('Создать проект', addProject);
 	addBtn('Создать референс', createReference);
 
-	addBtn('🔍 Проверить визуально', startTest);
+	addBtn('Проверить визуально', startTest, 'green');
 
-	// addBtn('Удалить проект');
+	// addBtn('Удалить проект', deleteProject);
 }
 
 init();
