@@ -68,7 +68,7 @@ cd backend/api && npm install      # локально, только если з�
 | `frontend/docker/*`, `docs/docker/*` | `docker compose up -d --build <сервис>` |
 | `Caddyfile` | `docker compose restart proxy` |
 | `docker-compose.yml` | `docker compose up -d` |
-| `.env` | compose читает файл только при создании контейнера: `DOCS_PASSWORD` → `restart docs`, `MBO_VERSION` → `up -d frontend`, `DOMAIN` → `up -d frontend` + `up -d api`, `SEO3_TOKEN`/`REDMINE_URL` → `up -d api`, порты → `up -d` |
+| `.env` | compose читает файл только при создании контейнера: `DOCS_PASSWORD` → `restart docs`, `MBO_VERSION` → `up -d frontend`, `DOMAIN` → `up -d frontend` + `up -d api`, `SEO3_TOKEN`/`REDMINE_URL`/`REDMINE_IP` → `up -d api`, порты → `up -d` |
 
 ⚠ Правка `.js` в `backend/api/` без `--build` применяется **молча**: контейнер продолжает работать на старой версии, ошибок нет. Проверка — `docker compose logs api --tail 5`, время старта должно измениться после пересборки.
 
@@ -92,7 +92,8 @@ cd backend/api && npm install      # локально, только если з�
 
 ## Комментарии в задачах Redmine
 
-- Публикует backend, **не** фронтенд: ключ API лежит в `SEO3_TOKEN` в `.env` на сервере и во `mbo_main.js` не попадает. Запрос — `PUT {REDMINE_URL}/issues/{issueId}.json` с `{"issue":{"notes":"..."}}` и заголовком `X-Redmine-API-Key`.
+- Публикует backend, **не** фронтенд: ключ API лежит в `SEO3_TOKEN` в `.env` на сервере и во `mbo_main.js` не попадает. Запрос — `PUT /issues/{issueId}.json` с `{"issue":{"notes":"..."}}` и заголовком `X-Redmine-API-Key`.
+- **Подключение к Redmine идёт через `node:https`, а не `fetch`**, потому что нужны три разных значения: адрес соединения (`REDMINE_IP`, имя из контейнера не резолвится), SNI и заголовок `Host` (оба — имя из `REDMINE_URL`). У `fetch` `Host` запрещён спецификацией и выбрасывается, SNI задать нельзя. Сертификат проверяется по `servername`, а не по IP — валидный сертификат домена при подключении к IP проходит, а вот на IP он бы не прошёл. Пустой `REDMINE_IP` — подключение по имени, как раньше.
 - Текст комментария — **plain text, без разметки textile и без эмодзи**: Redmine рендерит notes через textile и съел бы `*`, `_`, `#`. Отдельная функция `buildComment` (не переиспользуется консольный `summary` с эмодзи), статистика одной строкой, нумерация цифрами с точкой, значения `label`/`viewport` прогоняются через `plainText`.
 - Ссылка на отчёт в комментарии собирается из `DOMAIN` (в `.env`, попадает в контейнер `api` через `env_file`) — относительный `reportUrl` в задаче не откроется. Без `DOMAIN` ссылка не добавляется.
 - **Ошибка публикации не ломает маршрут**: `/test` и `/approve` отвечают `200` как обычно, результат приходит в поле `comment`. Таймаут запроса в Redmine — 15 секунд.

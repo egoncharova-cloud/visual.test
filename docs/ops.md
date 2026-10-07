@@ -52,7 +52,8 @@ docker compose up -d --build
 | `STORAGE_HOST_DIR` | `./backend/storage` | api | Путь к хранилищу на хосте для bind mount. Данные лежат именно здесь, менять без переноса нельзя |
 | `CORS_ORIGIN` | `https://seo3.altera` | api | Список разрешённых origin через запятую. `*` — пустить всех |
 | `SEO3_TOKEN` | — | api | Ключ API пользователя Redmine для комментариев в задачах. Без него комментарии не публикуются, сама проверка работает |
-| `REDMINE_URL` | `https://seo3.altera` | api | Адрес инсталляции Redmine для комментариев. Отличается от `CORS_ORIGIN` только если комментарии идут в другой Redmine |
+| `REDMINE_URL` | `https://seo3.altera` | api | Адрес инсталляции Redmine для комментариев. Даёт имя сайта: из него берутся Host, SNI и путь. Отличается от `CORS_ORIGIN` только если комментарии идут в другой Redmine |
+| `REDMINE_IP` | — | api | IP Redmine для подключения, когда имя из `REDMINE_URL` из контейнера не резолвится. Пусто — подключение по имени |
 | `FRONTEND_PORT` | `15555` | frontend | Порт контейнера фронтенда на `127.0.0.1`, для отладки |
 | `MBO_VERSION` | `0.0.1` | frontend | Версия, подставляется в `mbo_main.js` |
 | `DOCS_PORT` | `5050` | docs | Порт контейнера документации на `127.0.0.1` (внутри nginx всегда 80) |
@@ -73,6 +74,7 @@ STORAGE_HOST_DIR=./backend/storage
 CORS_ORIGIN=https://seo3.altera
 SEO3_TOKEN=xxxxxxxxxxxxxxxxxxxxxxxxxxxx
 REDMINE_URL=https://seo3.altera
+REDMINE_IP=188.124.39.141
 
 FRONTEND_PORT=15555
 MBO_VERSION=0.0.1
@@ -114,8 +116,49 @@ DOCS_PASSWORD=change_me_strong
 docker compose logs -f api | grep 'Комментарий в задачу'
 ```
 
+### Почему подключение идёт по IP, а имя остаётся в Host
+
+Из контейнера `api` имя `seo3.altera` может не резолвиться — доступ к MBO идёт
+только по внутреннему маршруту. Тогда в `REDMINE_IP` прописывается IP
+(`188.124.39.141`), а `REDMINE_URL` остаётся с именем.
+
+Разделение принципиальное, три разных адреса в одном запросе:
+
+| Что | Значение | Зачем |
+|---|---|---|
+| Адрес соединения | `REDMINE_IP` | Куда реально идти по TCP, если имя не резолвится |
+| SNI (`servername`) | имя из `REDMINE_URL` | Сервер выбирает по нему сертификат. Без SNI он отдаст сертификат не на тот домен |
+| Заголовок `Host` | имя из `REDMINE_URL` | По нему веб-сервер понимает, к какому сайту обращение, и отдаёт нужный vhost |
+
+⚠ **Сертификат проверяется по SNI-имени, а не по IP.** Node проверяет
+сертификат на `servername`, если он задан явно, поэтому валидный сертификат для
+`seo3.altera` проходит проверку при подключении к IP. Проверять его на IP нельзя:
+сертификата на `188.124.39.141` не существует.
+
+Именно поэтому API ходит в Redmine через `node:https`, а не через `fetch`:
+у `fetch` заголовок `Host` запрещён спецификацией и молча выбрасывается, а задать
+SNI в нём нельзя вовсе.
+
+Проверить, что контейнер видит Redmine по IP:
+
+```bash
+docker compose exec api node -e "
+const https = require('https');
+https.get({ host: '188.124.39.141', port: 443, path: '/', servername: 'seo3.altera', headers: { Host: 'seo3.altera' } },
+  r => console.log('HTTP', r.statusCode))
+  .on('error', e => console.log('ошибка:', e.message));
+"
+```
+
+Ожидается `HTTP 200` или `HTTP 302` — любой ответ означает, что соединение и
+сертификат в порядке.
+
+IP берётся из A-записи `seo3.altera` (`dig +short seo3.altera`). Если он
+поменяется — обновить `REDMINE_IP` в `.env` и пересоздать API, иначе комментарии
+молча перестанут уходить, а сама проверка будет работать.
+
 Переменные `.env` читаются compose **только при создании контейнера**, поэтому
-после правки `SEO3_TOKEN` или `REDMINE_URL` нужен рестарт:
+после правки `SEO3_TOKEN`, `REDMINE_URL` или `REDMINE_IP` нужен рестарт:
 
 ```bash
 docker compose up -d api
@@ -239,7 +282,7 @@ git pull
 | `DOCS_PASSWORD` | `docker compose restart docs` |
 | `MBO_VERSION` | `docker compose up -d frontend` |
 | `DOMAIN` | `docker compose up -d frontend` и `docker compose up -d api` (домен нужен API для ссылок на отчёт в комментариях) |
-| `SEO3_TOKEN`, `REDMINE_URL`, `CORS_ORIGIN` | `docker compose up -d api` |
+| `SEO3_TOKEN`, `REDMINE_URL`, `REDMINE_IP`, `CORS_ORIGIN` | `docker compose up -d api` |
 | `PORT`, `FRONTEND_PORT`, `DOCS_PORT`, `STORAGE_HOST_DIR` | `docker compose up -d` |
 
 ### Частая ошибка: забыли пересобрать API
@@ -449,7 +492,10 @@ docker compose up -d frontend
 | `Redmine ответил 401` | Ключ неверный либо истёк. Взять новый в Redmine: Мой профиль → Права → Ключ API |
 | `Redmine ответил 403` | У пользователя нет права добавлять заметки в задаче |
 | `Redmine ответил 404` | Задачи с таким `issueId` нет или она недоступна пользователю |
-| `не удалось связаться с Redmine` | Проверить `REDMINE_URL` в `.env` и доступ контейнера `api` до Redmine |
+| `не удалось связаться с Redmine: fetch failed` | Имя `seo3.altera` не резолвится из контейнера. Прописать `REDMINE_IP` и пересоздать API |
+| `не удалось связаться с Redmine: ...HOSTNAME_MISMATCH` или `SELF_SIGNED_CERT_IN_CHAIN` | Проверка сертификата идёт не по тому имени: проверьте `REDMINE_URL`, имя из него уходит и в Host, и в SNI |
+| `ETIMEDOUT` | Не дождались ответа за 15 секунд: Redmine недоступен из контейнера или перегружен |
+| `ECONNREFUSED` | На `REDMINE_IP` никто не слушает 443 — проверьте адрес |
 
 ### Порт занят
 

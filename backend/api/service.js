@@ -1,6 +1,7 @@
 import express from "express";
 import backstop from "backstopjs";
 import fs from "fs/promises";
+import https from "https";
 import path from "path";
 
 const app = express();
@@ -22,6 +23,16 @@ const ISSUE_ID_RE = /^\d{1,10}$/;
  * в другую инсталляцию Redmine */
 const REDMINE_URL = (process.env.REDMINE_URL || "https://seo3.altera").replace(/\/+$/, "");
 const REDMINE_TOKEN = process.env.SEO3_TOKEN || "";
+
+/* Из контейнера api имя Redmine может не резолвиться — доступ к MBO идёт
+ * только по внутреннему маршруту. Тогда соединение идёт напрямую на IP из
+ * REDMINE_IP, а имя остаётся только в SNI и заголовке Host: без них сервер
+ * не узнает, к какому сайту обращение, и отдаст чужой сертификат, который
+ * не пройдёт проверку. При пустом REDMINE_IP подключение идёт по имени из
+ * REDMINE_URL, как обычно */
+const REDMINE_TARGET = new URL(REDMINE_URL);
+const REDMINE_IP = process.env.REDMINE_IP || "";
+const REDMINE_TIMEOUT = 15000;
 
 /* Публичный адрес сервиса для ссылок в комментариях. Отчёт наружу отдаётся по
  * относительному пути (его же возвращает /test), а в задаче нужна ссылка,
@@ -278,6 +289,11 @@ const buildApproveComment = () =>
  * Авторизация — заголовком X-Redmine-API-Key, ключ лежит только в .env на
  * сервере и во фронтенд не попадает.
  *
+ * Именно node:https, а не fetch: адрес соединения (REDMINE_IP) и имя сайта
+ * (Host и SNI) тут независимы. У fetch заголовок Host запрещён спецификацией
+ * и молча выбрасывается, а задать SNI нельзя вовсе — при подключении по IP
+ * сервер отдал бы сертификат не на тот домен.
+ *
  * Ошибки не бросаются наружу: упавший Redmine не должен ломать /test и
  * /approve, результат возвращается объектом.
  *
@@ -290,28 +306,53 @@ const postRedmineNote = async (issueId, notes) => {
 		return { ok: false, error: "не задан SEO3_TOKEN" };
 	}
 
-	try {
-		const res = await fetch(`${REDMINE_URL}/issues/${issueId}.json`, {
-			method: "PUT",
-			headers: {
-				"Content-Type": "application/json",
-				"X-Redmine-API-Key": REDMINE_TOKEN
+	const payload = JSON.stringify({ issue: { notes } });
+	// Префикс пути из REDMINE_URL — на случай Redmine не в корне
+	const prefix = REDMINE_TARGET.pathname === "/" ? "" : REDMINE_TARGET.pathname;
+
+	return new Promise(resolve => {
+		const req = https.request(
+			{
+				host: REDMINE_IP || REDMINE_TARGET.hostname,
+				port: Number(REDMINE_TARGET.port) || 443,
+				path: `${prefix}/issues/${issueId}.json`,
+				method: "PUT",
+				// Имя для SNI: без него сертификат проверяется на IP
+				// и валидный сертификат домена отклоняется
+				servername: REDMINE_TARGET.hostname,
+				headers: {
+					Host: REDMINE_TARGET.host,
+					"Content-Type": "application/json",
+					"Content-Length": Buffer.byteLength(payload),
+					"X-Redmine-API-Key": REDMINE_TOKEN
+				}
 			},
-			body: JSON.stringify({ issue: { notes } }),
-			signal: AbortSignal.timeout(15000)
-		});
+			res => {
+				let body = "";
+				res.setEncoding("utf-8");
+				res.on("data", chunk => {
+					body += chunk;
+				});
+				res.on("end", () =>
+					resolve(
+						res.statusCode >= 200 && res.statusCode < 300
+							? { ok: true }
+							: {
+									ok: false,
+									error: `Redmine ответил ${res.statusCode}: ${body.slice(0, 300)}`
+								}
+					)
+				);
+			}
+		);
 
-		if (!res.ok) {
-			// Тело ошибки Redmine полезно (401 на неверный ключ, 403 на нет прав
-			// в задаче), но длинное — обрезаем
-			const body = (await res.text()).slice(0, 300);
-			return { ok: false, error: `Redmine ответил ${res.status}: ${body}` };
-		}
-
-		return { ok: true };
-	} catch (e) {
-		return { ok: false, error: `не удалось связаться с Redmine: ${e.message}` };
-	}
+		// Таймаут рвёт соединение, обработчик ниже превращает это в понятную ошибку
+		req.setTimeout(REDMINE_TIMEOUT, () =>
+			req.destroy(new Error(`превышено время ожидания ${REDMINE_TIMEOUT / 1000} с`))
+		);
+		req.on("error", e => resolve({ ok: false, error: `не удалось связаться с Redmine: ${e.message}` }));
+		req.end(payload);
+	});
 };
 
 /**
