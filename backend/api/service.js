@@ -15,6 +15,19 @@ const ALLOWED_ORIGINS = (process.env.CORS_ORIGIN || "https://seo3.altera")
 	.map(o => o.trim())
 	.filter(Boolean);
 const NAME_RE = /^[A-Za-z0-9_-]{1,64}$/;
+const ISSUE_ID_RE = /^\d{1,10}$/;
+
+/* Redmine для комментариев в задачах. URL по умолчанию — тот же домен, что и
+ * в CORS_ORIGIN; задаётся отдельно, чтобы можно было публиковать комментарии
+ * в другую инсталляцию Redmine */
+const REDMINE_URL = (process.env.REDMINE_URL || "https://seo3.altera").replace(/\/+$/, "");
+const REDMINE_TOKEN = process.env.SEO3_TOKEN || "";
+
+/* Публичный адрес сервиса для ссылок в комментариях. Отчёт наружу отдаётся по
+ * относительному пути (его же возвращает /test), а в задаче нужна ссылка,
+ * по которой можно перейти, поэтому собираем абсолютный адрес из DOMAIN —
+ * ровно так же, как это делает MBO_API_HOST во фронтенде */
+const PUBLIC_URL = (process.env.DOMAIN ? `https://${process.env.DOMAIN}` : "").replace(/\/+$/, "");
 
 // CORS
 app.use((req, res, next) => {
@@ -185,6 +198,149 @@ const buildSummary = (stats, reportUrl, withErrors = false) => {
 	return summary;
 };
 
+/* Знаки разметки textile/markdown и эмодзи в комментарии в задаче недопустимы:
+ * Redmine рендерит notes через textile, и необработанные `*`, `_`, `#`
+ * в начале строки разъезжаются в разметку. Статический текст комментария
+ * написан без этих символов, а значения из backstop.json (label, viewport)
+ * прогоняются через plainText. */
+const MARKUP_RE = /[*_`@"<>|~=+^(){}\[\]\\]/g;
+const EMOJI_RE = /[\u{1F000}-\u{1FAFF}\u{1F1E6}-\u{1F1FF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}]/gu;
+
+/**
+ * Очистка произвольного значения для комментария в Redmine: без разметки,
+ * без эмодзи, в одну строку.
+ *
+ * @param {*} value
+ * @returns {string}
+ */
+const plainText = value =>
+	String(value ?? "")
+		.replace(EMOJI_RE, "")
+		.replace(MARKUP_RE, "")
+		.replace(/\s+/g, " ")
+		.trim();
+
+/**
+ * Текст комментария в задачу по результатам проверки.
+ *
+ * Отдельная функция, а не buildSummary: в консоль уходит версия с эмодзи,
+ * в Redmine — без них и без разметки. Статистика собрана в одну строку:
+ * Redmine переносит строки по-разному в зависимости от форматирования,
+ * а такая запись читается одинаково везде.
+ *
+ * @param {object} stats
+ * @param {string|null} reportUrl - относительный путь к архиву отчёта
+ * @param {boolean} withErrors - backstop завершился с ошибкой
+ * @returns {string}
+ */
+const buildComment = (stats, reportUrl, withErrors = false) => {
+	const { total, passed, failed, skipped, diffs } = stats;
+
+	let text = withErrors
+		? "Визуальная проверка завершилась с ошибками."
+		: "Визуальная проверка завершена.";
+	text += failed
+		? "\n\nОбнаружены различия."
+		: "\n\nОтличий не обнаружено.";
+	text += `\n\nВсего проверок: ${total}. Пройдено: ${passed}. Различий: ${failed}.`;
+	if (skipped) {
+		text += ` Пропущено: ${skipped}.`;
+	}
+
+	// Заголовок списка — по фактическим расхождениям, а не по счётчику failed:
+	// иначе при неполном json-отчёте остаётся пустой раздел
+	if (diffs.length) {
+		text += "\n\nСтраницы с различиями:";
+		diffs.forEach((d, i) => {
+			// Нумерация цифрами с точкой — это не маркер списка ни в textile,
+			// ни в markdown, в отличие от `*` и `-`
+			text += `\n${i + 1}. ${plainText(d.label)} (${plainText(d.viewport)})`;
+		});
+	}
+
+	// Ссылка на отчёт — только абсолютная: относительный путь из ответа API в
+	// задаче не откроется. Без DOMAIN в .env ссылку не даём вовсе
+	if (reportUrl && PUBLIC_URL) {
+		text += `\n\nПолный отчёт: ${PUBLIC_URL}${reportUrl}`;
+	}
+
+	text += "\n\nКомментарий создан автоматически сервисом визуального тестирования.";
+	return text;
+};
+
+/** Текст комментария после принятия изменений */
+const buildApproveComment = () =>
+	"Изменения приняты, референсы обновлены.";
+
+/**
+ * Отправка комментария в задачу Redmine (PUT /issues/:id.json с notes).
+ *
+ * Авторизация — заголовком X-Redmine-API-Key, ключ лежит только в .env на
+ * сервере и во фронтенд не попадает.
+ *
+ * Ошибки не бросаются наружу: упавший Redmine не должен ломать /test и
+ * /approve, результат возвращается объектом.
+ *
+ * @param {string} issueId
+ * @param {string} notes
+ * @returns {Promise<{ok:boolean, error?:string}>}
+ */
+const postRedmineNote = async (issueId, notes) => {
+	if (!REDMINE_TOKEN) {
+		return { ok: false, error: "не задан SEO3_TOKEN" };
+	}
+
+	try {
+		const res = await fetch(`${REDMINE_URL}/issues/${issueId}.json`, {
+			method: "PUT",
+			headers: {
+				"Content-Type": "application/json",
+				"X-Redmine-API-Key": REDMINE_TOKEN
+			},
+			body: JSON.stringify({ issue: { notes } }),
+			signal: AbortSignal.timeout(15000)
+		});
+
+		if (!res.ok) {
+			// Тело ошибки Redmine полезно (401 на неверный ключ, 403 на нет прав
+			// в задаче), но длинное — обрезаем
+			const body = (await res.text()).slice(0, 300);
+			return { ok: false, error: `Redmine ответил ${res.status}: ${body}` };
+		}
+
+		return { ok: true };
+	} catch (e) {
+		return { ok: false, error: `не удалось связаться с Redmine: ${e.message}` };
+	}
+};
+
+/**
+ * Публикация комментария в задачу: ID приходит из тела запроса — фронтенд
+ * берёт его из адреса страницы. Без ID комментарий некуда слать, но и
+ * ошибкой это не считается: сама проверка от него не зависит.
+ *
+ * @param {*} issueId - как пришло из запроса
+ * @param {string} notes
+ * @returns {Promise<{posted:boolean, issueId?:number, error?:string}>}
+ */
+const publishComment = async (issueId, notes) => {
+	const id = String(issueId ?? "").trim();
+
+	if (!ISSUE_ID_RE.test(id)) {
+		return { posted: false, error: "ID задачи не передан — комментарий не отправлен" };
+	}
+
+	const result = await postRedmineNote(id, notes);
+
+	if (!result.ok) {
+		console.error(`Комментарий в задачу ${id} не отправлен: ${result.error}`);
+	}
+
+	return result.ok
+		? { posted: true, issueId: Number(id) }
+		: { posted: false, issueId: Number(id), error: result.error };
+};
+
 /* Для проверки работы */
 app.get("/", (req, res) => {
 	res.json({ status: "im ok" });
@@ -289,6 +445,10 @@ app.post("/site/:name/test", validateName, requireConfig, async (req, res) => {
 		const data = await readJsonReport(name);
 		const stats = data ? collectStats(data) : { total: 0, passed: 0, failed: 0, skipped: 0, diffs: [] };
 		const summary = buildSummary(stats, reportUrl, Boolean(testError));
+		const comment = await publishComment(
+			req.body?.issueId,
+			buildComment(stats, reportUrl, Boolean(testError))
+		);
 
 		res.json({
 			status: testError ? "error" : "done",
@@ -300,6 +460,7 @@ app.post("/site/:name/test", validateName, requireConfig, async (req, res) => {
 			message: testError ? `Backstop завершился с ошибкой: ${testError.message}` : undefined,
 			reportUrl,
 			summary,
+			comment,
 			total: stats.total,
 			passed: stats.passed,
 			failed: stats.failed,
@@ -322,7 +483,9 @@ app.post("/site/:name/approve", validateName, requireConfig, async (req, res) =>
 	inFlight.add(name);
 	try {
 		await backstop("approve", { config: sitePath(name) });
-		res.json({ status: true, approved: true });
+		const comment = await publishComment(req.body?.issueId, buildApproveComment());
+
+		res.json({ status: true, approved: true, comment });
 	} catch (e) {
 		console.error(`Ошибка подтверждения ${name}:`, e.message);
 		res.status(500).json({ status: "error", message: e.message });

@@ -257,15 +257,46 @@ const apiCreateReference = async name => {
 }
 
 /**
+ * Показать в консоли итог публикации комментария в задачу Redmine.
+ *
+ * Отправка комментария не ломает саму проверку, поэтому её результат приходит
+ * отдельным полем в ответе API. Без этой строки легко не заметить, что
+ * комментарий в задаче не появился — например, из-за отсутствия ID задачи
+ * в адресе или из-за неверного ключа.
+ *
+ * @param {object} [comment] - поле comment из ответа API
+ * @returns {void}
+ */
+const logComment = comment => {
+	if (!comment) {
+		return;
+	}
+
+	const text = comment.posted
+		? `Комментарий добавлен в задачу ${comment.issueId}`
+		: (comment.error || 'Комментарий в задачу не отправлен');
+
+	showConsole(text, 'Комментарий в задаче');
+}
+
+/**
  * Запуск проверки
  *
+ * issueId — ID задачи Redmine из адреса страницы: по нему API публикует
+ * комментарий с итогами в задаче.
+ *
  * @param name
+ * @param issueId
  * @returns {Promise<any>}
  */
-const apiRunTest = async name => {
-	const data = await apiRequest(`/site/${name}/test`, { method: 'POST' });
+const apiRunTest = async (name, issueId) => {
+	const data = await apiRequest(`/site/${name}/test`, {
+		method: 'POST',
+		body: JSON.stringify({ issueId }),
+	});
 
 	showConsole(data.summary || data.message, 'Запуск проверки');
+	logComment(data.comment);
 
 	return data;
 }
@@ -274,12 +305,19 @@ const apiRunTest = async name => {
  * Подтверждение проверки (применяем изменения как рефернесы)
  *
  * @param name
- * @returns {Promise<void>}
+ * @param issueId
+ * @returns {Promise<any>}
  */
-const apiApproveChanges = async name => {
-	const data = await apiRequest(`/site/${name}/approve`, { method: 'POST' });
+const apiApproveChanges = async (name, issueId) => {
+	const data = await apiRequest(`/site/${name}/approve`, {
+		method: 'POST',
+		body: JSON.stringify({ issueId }),
+	});
 
-	showConsole(data);
+	showConsole(data.status === 'error' ? (data.message || 'Ошибка подтверждения') : 'Изменения приняты, референсы обновлены', 'Принятие изменений');
+	logComment(data.comment);
+
+	return data;
 }
 
 /**
@@ -364,6 +402,22 @@ const getProjectName = () => {
 }
 
 /**
+ * ID задачи Redmine из адреса страницы.
+ *
+ * Страница задачи — /issues/<id>, страница проекта с задачей —
+ * /projects/<name>/issues/<id>; обе формы разбираются одной регуляркой.
+ * На других страницах задачи нет (например, на обзоре проекта), тогда
+ * возвращается null и комментарий в задаче не публикуется: сама проверка
+ * при этом работает как обычно.
+ *
+ * @returns {number|null}
+ */
+const getIssueId = () => {
+	const match = location.pathname.match(/^\/(?:projects\/[^\/]+\/)?issues\/(\d+)/);
+	return match ? Number(match[1]) : null;
+}
+
+/**
  * Создание проекта
  *
  * @returns {Promise<void>}
@@ -413,9 +467,10 @@ const createReference = async (event) => {
  *
  * @param {string} name - код проекта в Redmine
  * @param {object} res - ответ POST /site/:name/test
+ * @param {number|null} issueId - ID задачи Redmine из адреса страницы
  * @returns {void}
  */
-const openReport = (name, res) => {
+const openReport = (name, res, issueId) => {
 	const overlay = document.createElement('div');
 	overlay.className = 'vrt-report';
 
@@ -461,9 +516,14 @@ const openReport = (name, res) => {
 	approveBtn.textContent = 'Принять изменения';
 	approveBtn.addEventListener('click', async () => {
 		approveBtn.disabled = true;
-		await setReference(name);
+		const approveRes = await setReference(name, issueId);
 		overlay.remove();
-		alert('Изменения приняты');
+
+		// Принятие прошло, а комментарий мог не уйти (нет ключа, нет прав) —
+		// об этом стоит сказать явно, детали уже в консоли
+		alert(approveRes?.comment?.posted
+			? 'Изменения приняты'
+			: 'Изменения приняты, но комментарий в задаче не отправлен');
 	});
 
 	const closeBtn = document.createElement('button');
@@ -514,11 +574,15 @@ const startTest = async (event) => {
 		return;
 	}
 
+	// Комментарий с итогами уходит в задачу, открытую сейчас: её ID берём
+	// из адреса страницы. На странице без задачи проверка всё равно идёт
+	const issueId = getIssueId();
+
 	const btn = event.currentTarget;
 	setLoading(btn);
 
 	try {
-		const res = await apiRunTest(name);
+		const res = await apiRunTest(name, issueId);
 
 		if (!res.reportUrl) {
 			alert(res.message || 'Отчёт не сформирован, проверьте консоль браузера');
@@ -531,18 +595,25 @@ const startTest = async (event) => {
 			existingBtn.remove();
 		}
 
-		addBtn('Открыть отчёт', () => openReport(name, res), 'orange', 'open-report-btn');
+		addBtn('Открыть отчёт', () => openReport(name, res, issueId), 'orange', 'open-report-btn');
 	} finally {
 		clearLoading(btn);
 	}
 }
 
-const setReference = async name => {
+/**
+ * Принять изменения: обновить референсы и отметить это в задаче.
+ *
+ * @param {string} name
+ * @param {number|null} issueId
+ * @returns {Promise<any>}
+ */
+const setReference = async (name, issueId) => {
 	if (!name) {
-		return;
+		return null;
 	}
 
-	await apiApproveChanges(name);
+	return await apiApproveChanges(name, issueId);
 }
 
 const init = () => {

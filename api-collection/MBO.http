@@ -1,4 +1,8 @@
 # MBO
+#
+# issue_id — ID задачи Redmine из адреса страницы (/issues/172280).
+# Передаётся в теле запроса: без него комментарий в задаче не публикуется,
+# сама проверка при этом работает как обычно.
 
 ###
 # @name Создать проект
@@ -7,10 +11,20 @@ POST {{baseUrl}}/site/{{site_id}}
 ###
 # @name Запуск теста
 POST {{baseUrl}}/site/{{site_id}}/test
+Content-Type: application/json
+
+{
+  "issueId": {{issue_id}}
+}
 
 ###
 # @name Подтвердить результат
 POST {{baseUrl}}/site/{{site_id}}/approve
+Content-Type: application/json
+
+{
+  "issueId": {{issue_id}}
+}
 
 ###
 # @name Удалить проект

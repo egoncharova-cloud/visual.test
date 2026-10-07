@@ -68,7 +68,7 @@ cd backend/api && npm install      # локально, только если з�
 | `frontend/docker/*`, `docs/docker/*` | `docker compose up -d --build <сервис>` |
 | `Caddyfile` | `docker compose restart proxy` |
 | `docker-compose.yml` | `docker compose up -d` |
-| `.env` | compose читает файл только при создании контейнера: `DOCS_PASSWORD` → `restart docs`, `MBO_VERSION`/`DOMAIN` → `up -d frontend`, порты → `up -d` |
+| `.env` | compose читает файл только при создании контейнера: `DOCS_PASSWORD` → `restart docs`, `MBO_VERSION` → `up -d frontend`, `DOMAIN` → `up -d frontend` + `up -d api`, `SEO3_TOKEN`/`REDMINE_URL` → `up -d api`, порты → `up -d` |
 
 ⚠ Правка `.js` в `backend/api/` без `--build` применяется **молча**: контейнер продолжает работать на старой версии, ошибок нет. Проверка — `docker compose logs api --tail 5`, время старта должно измениться после пересборки.
 
@@ -85,14 +85,24 @@ cd backend/api && npm install      # локально, только если з�
 
 - `POST /site/:name` — создаёт `storage/sites/<name>/backstop.json` (шаблон: 3 viewport'а phone/tablet/desktop, сценарий `main`, engine `playwright`/`chromium`), **только если файла ещё нет** — повторный вызов конфиг не перезаписывает. Дальше конфиг правится руками в `storage/sites/<name>/backstop.json`.
 - `POST /site/:name/reference` — `backstop reference` (создаёт эталонные скриншоты).
-- `POST /site/:name/test` — `backstop test` + архивирование отчёта в `results/<name>/reports/<Date.now()>/{report,ref}`, починка относительных путей в `config.js` (`"../test/"` → `"../../../test/"`), чтение `json_report/jsonReport.json` и сборка `summary` для Telegram. Отчёт раздаётся статикой: `GET /results/<name>/reports/<ts>/report/index.html`.
-- `POST /site/:name/approve` — `backstop approve` (текущие скриншоты становятся эталоном).
+- `POST /site/:name/test` — `backstop test` + архивирование отчёта в `results/<name>/reports/<Date.now()>/{report,ref}`, починка относительных путей в `config.js` (`"../test/"` → `"../../../test/"`), чтение `json_report/jsonReport.json`, сборка `summary` для Telegram **и** публикация комментария с отчётом в задачу Redmine. Отчёт раздаётся статикой: `GET /results/<name>/reports/<ts>/report/index.html`.
+- `POST /site/:name/approve` — `backstop approve` (текущие скриншоты становятся эталоном) + комментарий «Изменения приняты, референсы обновлены.» в задачу.
 - `DELETE /site/:name` — удаляет только `storage/sites/<name>` (результаты остаются).
+- Оба маршрута выше принимают в теле необязательное `issueId` — ID задачи Redmine из адреса страницы; без него маршрут работает как раньше, а в ответе приходит `comment: { posted: false, error }`.
+
+## Комментарии в задачах Redmine
+
+- Публикует backend, **не** фронтенд: ключ API лежит в `SEO3_TOKEN` в `.env` на сервере и во `mbo_main.js` не попадает. Запрос — `PUT {REDMINE_URL}/issues/{issueId}.json` с `{"issue":{"notes":"..."}}` и заголовком `X-Redmine-API-Key`.
+- Текст комментария — **plain text, без разметки textile и без эмодзи**: Redmine рендерит notes через textile и съел бы `*`, `_`, `#`. Отдельная функция `buildComment` (не переиспользуется консольный `summary` с эмодзи), статистика одной строкой, нумерация цифрами с точкой, значения `label`/`viewport` прогоняются через `plainText`.
+- Ссылка на отчёт в комментарии собирается из `DOMAIN` (в `.env`, попадает в контейнер `api` через `env_file`) — относительный `reportUrl` в задаче не откроется. Без `DOMAIN` ссылка не добавляется.
+- **Ошибка публикации не ломает маршрут**: `/test` и `/approve` отвечают `200` как обычно, результат приходит в поле `comment`. Таймаут запроса в Redmine — 15 секунд.
+- Без `issueId` (страница не `/issues/<id>`) комментарий просто не публикуется — проверка при этом работает.
 
 ## Квирки, которые легко пропустить
 
 - **Все пути в `service.js` абсолютные и завязаны на `/storage`** — запуск `node service.js` вне Docker-контейнера с compose-mount'ом не заработает. Путь внутри контейнера (`STORAGE_DIR`) и путь на хосте (`STORAGE_HOST_DIR`) — разные переменные: в коде путь всегда `/storage`, а compose монтирует в него каталог с данными.
 - **CORS разрешён для домена из `CORS_ORIGIN`** (по умолчанию `https://seo3.altera`, backend/api/service.js:13). Это домен MBO/Redmine, откуда грузится скрипт, а не `DOMAIN` — их нельзя путать.
+- **`DOMAIN` теперь нужен не только прокси и фронту, но и API** — из него `service.js` собирает абсолютную ссылку на отчёт в комментарии Redmine. Смена `DOMAIN` требует `docker compose up -d frontend` **и** `docker compose up -d api`.
 - **`POST /site/:name/test` не бросает 500** — при падении backstop отдаёт `200` с `result: "differences_found"`. Ошибки логируются только в catch, наружу не возвращаются.
 - **Архив `reports/<timestamp>` копируется в обоих ветках** (успех и catch) — при правке логики отчёта правь обе, иначе `reportUrl` будет битым.
 - **`basePath: '/docs/'` в `docs/index.html` обязателен** — документация смонтирована на `/docs/`, и без basePath docsify запросит `/index.md` от корня домена и получит 404 от API.

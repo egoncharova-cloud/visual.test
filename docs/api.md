@@ -31,11 +31,93 @@
 
 ### Формат обмена
 
-- Запросы: `Content-Type: application/json` (тело, как правило, не требуется).
+- Запросы: `Content-Type: application/json`. Тело нужно маршрутам `/test`
+  и `/approve` — в нём передаётся `issueId` для комментария в задаче,
+  остальным маршрутам тело не требуется.
 - Ответы всегда JSON, кроме раздачи статики `/results/**`.
 - `OPTIONS` на любой маршрут возвращает `204` с CORS-заголовками — это preflight.
 - CORS: `Access-Control-Allow-Origin` подставляется только если origin в списке
   `CORS_ORIGIN`, иначе заголовок не отдаётся вовсе.
+
+### Комментарии в Redmine
+
+По итогам проверки (`/test`) и после принятия изменений (`/approve`) API
+публикует комментарий в задаче Redmine, ID которой приходит в теле запроса
+полем `issueId`. Фронтенд берёт его из адреса страницы — подробности в
+[Фронтенде MBO](/frontend.md).
+
+| Что | Значение |
+|---|---|
+| Адрес Redmine | `REDMINE_URL` в `.env`, по умолчанию `https://seo3.altera` |
+| Авторизация | заголовок `X-Redmine-API-Key`, значение — `SEO3_TOKEN` в `.env` |
+| Запрос | `PUT {REDMINE_URL}/issues/{issueId}.json` с `{"issue":{"notes":"..."}}` |
+| Таймаут | 15 секунд, дальше комментарий считается неотправленным |
+
+Токен живёт только в `.env` на сервере, во фронтенд не попадает.
+
+**Ошибка отправки не ломает маршрут.** `/test` и `/approve` отвечают `200` как
+обычно, а результат публикации приходит отдельным полем `comment`:
+
+```json
+{
+  "posted": false,
+  "issueId": 172280,
+  "error": "Redmine ответил 401: {\"errors\":[\"Invalid API key\"]}"
+}
+```
+
+Значения `comment.posted`:
+
+| Значение | Когда |
+|---|---|
+| `true` | Комментарий опубликован, `comment.issueId` — куда |
+| `false` | Не опубликован, причина в `comment.error` |
+
+Частые причины `posted: false`: не передан `issueId` (страница не
+`/issues/<id>`), не задан `SEO3_TOKEN`, неверный ключ (`401`) или у пользователя
+нет прав на комментарий в задаче (`403`). Подробности пишутся в лог API:
+`docker compose logs -f api`.
+
+### Формат комментария
+
+Требования к тексту — **только plain text, без разметки textile и без эмодзи**,
+Redmine рендерит notes через textile и съел бы необработанные `*`, `_`, `#`.
+Поэтому комментарий собирается отдельной функцией `buildComment`, а не
+переиспользуется консольный `summary` с эмодзи:
+
+- статистика одной строкой — Redmine переносит строки по разному в зависимости
+  от форматирования, а такая запись читается одинаково везде;
+- нумерация расхождений цифрами с точкой (`1. label (viewport)`) — это не
+  маркер списка ни в textile, ни в markdown, в отличие от `*` и `-`;
+- значения из `backstop.json` (`label`, `viewport`) прогоняются через
+  `plainText`, которая вырезает знаки разметки и эмодзи;
+- ссылка на отчёт — абсолютная, собирается из `DOMAIN`. Относительный путь из
+  ответа `/test` в задаче не откроется; если `DOMAIN` не задан, ссылка не
+  добавляется вовсе.
+
+Пример опубликованного комментария:
+
+```text
+Визуальная проверка завершена.
+
+Обнаружены различия.
+
+Всего проверок: 6. Пройдено: 4. Различий: 2. Пропущено: 0.
+
+Страницы с различиями:
+1. main (desktop)
+2. main (phone)
+
+Полный отчёт: https://autotests.altera-test.ru/results/seo3/reports/1725000000000/report/index.html
+
+Комментарий создан автоматически сервисом визуального тестирования.
+```
+
+После принятия изменений публикуется короткий комментарий без разметки:
+
+```text
+Изменения приняты, референсы обновлены.
+```
 
 ### Параллельные операции
 
@@ -163,8 +245,14 @@ curl -X POST https://autotests.altera-test.ru/site/seo3/reference
 и собирает статистику и текстовый `summary` (он же уходит в консоль MBO
 и пригоден для Telegram).
 
+Тело запроса (необязательно): `issueId` — ID задачи Redmine, в неё уходит
+комментарий с итогами проверки. Без него маршрут работает как раньше,
+только `comment.posted` будет `false`.
+
 ```bash
-curl -X POST https://autotests.altera-test.ru/site/seo3/test
+curl -X POST https://autotests.altera-test.ru/site/seo3/test \
+  -H 'Content-Type: application/json' \
+  -d '{"issueId": 172280}'
 ```
 
 ### Важно про код ответа
@@ -182,7 +270,8 @@ curl -X POST https://autotests.altera-test.ru/site/seo3/test
 | `result` | строка | Итог, см. ниже |
 | `message` | строка | Текст ошибки backstop; **отсутствует**, если ошибки не было |
 | `reportUrl` | строка \| `null` | Путь к архиву HTML-отчёта |
-| `summary` | строка | Готовый текстовый отчёт с эмодзи |
+| `summary` | строка | Готовый текстовый отчёт с эмодзи (уходит в консоль) |
+| `comment` | объект | Итог публикации комментария в задачу: `{ posted, issueId?, error? }`, см. [Комментарии в Redmine](#комментарии-в-redmine) |
 | `total` | число | Всего проверок (сценарий × вьюпорт) |
 | `passed` | число | Прошли без различий |
 | `failed` | число | Найдены различия |
@@ -205,6 +294,10 @@ curl -X POST https://autotests.altera-test.ru/site/seo3/test
   "result": "differences_found",
   "reportUrl": "/results/seo3/reports/1725000000000/report/index.html",
   "summary": "🔍 Визуальная проверка завершена\n\n⚠️ Обнаружены различия\n\n━━━...\n📊 Статистика:\n   • Всего проверок: 3\n   • Пройдено: ✅ 2\n   • Различий: ⚠️ 1\n\n⚠️ Страницы с изменениями:\n   1. main - desktop\n\n📄 Полный отчет: /results/seo3/reports/1725000000000/report/index.html",
+  "comment": {
+    "posted": true,
+    "issueId": 172280
+  },
   "total": 3,
   "passed": 2,
   "failed": 1,
@@ -257,14 +350,24 @@ curl -X POST https://autotests.altera-test.ru/site/seo3/test
 Переносит текущие тестовые скриншоты в эталонные (`backstop approve`): после
 этого следующий прогон будет сравниваться с ними, а не с предыдущим эталоном.
 
+Тело запроса (необязательно): `issueId` — ID задачи Redmine, в неё уходит
+комментарий «Изменения приняты, референсы обновлены.» Без него маршрут
+работает как раньше, только `comment.posted` будет `false`.
+
 ```bash
-curl -X POST https://autotests.altera-test.ru/site/seo3/approve
+curl -X POST https://autotests.altera-test.ru/site/seo3/approve \
+  -H 'Content-Type: application/json' \
+  -d '{"issueId": 172280}'
 ```
 
 ```json
 {
   "status": true,
-  "approved": true
+  "approved": true,
+  "comment": {
+    "posted": true,
+    "issueId": 172280
+  }
 }
 ```
 

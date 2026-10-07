@@ -42,6 +42,7 @@
    ┌──────────────────────────────────────────┐
    │  POST /site/:name/test                    │
    │  backstop test + архив отчёта + summary   │
+   │  + комментарий с итогами в задаче        │
    └────────────┬─────────────────────────────┘
                 │
         result в ответе API
@@ -58,6 +59,7 @@
                                     ▼            тест заново
                   POST /site/:name/approve
                   текущие скриншоты → эталон
+                  + комментарий в задаче
 ```
 
 ## Шаг 1. Создание проекта
@@ -130,7 +132,9 @@ curl -X POST https://autotests.altera-test.ru/site/seo3/reference
 Кнопка «Проверить визуально».
 
 ```bash
-curl -X POST https://autotests.altera-test.ru/site/seo3/test
+curl -X POST https://autotests.altera-test.ru/site/seo3/test \
+  -H 'Content-Type: application/json' \
+  -d '{"issueId": 172280}'
 ```
 
 Ответ содержит готовый текстовый `summary` (с эмодзи и разделителем) —
@@ -168,6 +172,36 @@ curl -X POST https://autotests.altera-test.ru/site/seo3/test
 теста приходит как `200` с `status: "error"` внутри тела. Обработка на клиенте
 должна смотреть на тело ответа, а не только на HTTP-код.
 
+### Комментарий в задаче
+
+`issueId` в теле запроса — ID задачи, открытой сейчас в MBO. Фронтенд берёт
+его из адреса страницы, вручную можно указать любой. С этим ID API добавляет
+в задачу комментарий с итогами проверки и ссылкой на отчёт:
+
+```text
+Визуальная проверка завершена.
+
+Обнаружены различия.
+
+Всего проверок: 6. Пройдено: 4. Различий: 2.
+
+Страницы с различиями:
+1. main (desktop)
+2. main (phone)
+
+Полный отчёт: https://autotests.altera-test.ru/results/seo3/reports/1725000000000/report/index.html
+
+Комментарий создан автоматически сервисом визуального тестирования.
+```
+
+Текст — plain text: **без разметки textile и без эмодзи**. Консольный
+`summary` с эмодзи для этого не годится — Redmine рендерит notes через
+textile, и необработанные `*`, `_`, `#` разъедутся в разметку.
+
+Без `issueId` комментарий не публикуется, но сама проверка работает как обычно.
+Не отправился — смотри поле `comment` в ответе, разбор ошибок в
+[API](/api.md) и [Эксплуатации](/ops.md).
+
 ## Шаг 5. Разбор отчёта
 
 Если `reportUrl` не пустой, фронтенд добавляет кнопку «Открыть отчёт».
@@ -191,12 +225,21 @@ curl -X POST https://autotests.altera-test.ru/site/seo3/test
 прогон будет сравниваться с ними.
 
 ```bash
-curl -X POST https://autotests.altera-test.ru/site/seo3/approve
+curl -X POST https://autotests.altera-test.ru/site/seo3/approve \
+  -H 'Content-Type: application/json' \
+  -d '{"issueId": 172280}'
 ```
 
 ```json
-{ "status": true, "approved": true }
+{
+  "status": true,
+  "approved": true,
+  "comment": { "posted": true, "issueId": 172280 }
+}
 ```
+
+В задачу при этом уходит комментарий «Изменения приняты, референсы обновлены.» —
+он показывает, что расхождения разобраны осознанно, а не забыты.
 
 ### Это регрессия
 
@@ -231,12 +274,18 @@ curl -X POST https://autotests.altera-test.ru/site/seo3/approve
 ```bash
 BASE=https://autotests.altera-test.ru
 NAME=seo3
+ISSUE=172280   # ID задачи Redmine: без него комментарий не уйдёт
 
 curl $BASE/                                  # живость
 curl -X POST $BASE/site/$NAME                # создать проект
 # ... дописать storage/sites/$NAME/backstop.json ...
 curl -X POST $BASE/site/$NAME/reference      # эталон
-curl -X POST $BASE/site/$NAME/test           # проверка
-curl -X POST $BASE/site/$NAME/approve        # принять изменения
+
+# проверка и принятие изменений — с issueId, чтобы был комментарий в задаче
+curl -X POST $BASE/site/$NAME/test \
+  -H 'Content-Type: application/json' -d "{\"issueId\": $ISSUE}"
+curl -X POST $BASE/site/$NAME/approve \
+  -H 'Content-Type: application/json' -d "{\"issueId\": $ISSUE}"
+
 curl -X DELETE $BASE/site/$NAME              # удалить конфиг (результаты останутся)
 ```
