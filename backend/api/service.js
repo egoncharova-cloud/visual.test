@@ -34,6 +34,15 @@ const REDMINE_TARGET = new URL(REDMINE_URL);
 const REDMINE_IP = process.env.REDMINE_IP || "";
 const REDMINE_TIMEOUT = 15000;
 
+/* Отключение проверки сертификата Redmine. Нужно, когда перед Redmine стоит
+ * прокси с самоподписанным сертификатом: иначе соединение падает с
+ * "self-signed certificate". ВНИМАНИЕ: вместе с проверкой отключается и
+ * защита от подмены сервера, а в том же запросе уходит ключ API Redmine —
+ * перехват соединения даст доступ к комментариям во всех задачах. Поэтому
+ * флаг выключен по умолчанию и включается только осознанно и только в
+ * доверенной сети; в лог при старте пишется предупреждение. */
+const REDMINE_TLS_INSECURE = /^(1|true|yes)$/i.test(process.env.REDMINE_TLS_INSECURE || "");
+
 /* Публичный адрес сервиса для ссылок в комментариях. Отчёт наружу отдаётся по
  * относительному пути (его же возвращает /test), а в задаче нужна ссылка,
  * по которой можно перейти, поэтому собираем абсолютный адрес из DOMAIN —
@@ -320,6 +329,9 @@ const postRedmineNote = async (issueId, notes) => {
 				// Имя для SNI: без него сертификат проверяется на IP
 				// и валидный сертификат домена отклоняется
 				servername: REDMINE_TARGET.hostname,
+				// По флагу REDMINE_TLS_INSECURE; SNI при этом остаётся —
+				// сервер продолжает отдавать сертификат своего домена
+				rejectUnauthorized: !REDMINE_TLS_INSECURE,
 				headers: {
 					Host: REDMINE_TARGET.host,
 					"Content-Type": "application/json",
@@ -350,7 +362,15 @@ const postRedmineNote = async (issueId, notes) => {
 		req.setTimeout(REDMINE_TIMEOUT, () =>
 			req.destroy(new Error(`превышено время ожидания ${REDMINE_TIMEOUT / 1000} с`))
 		);
-		req.on("error", e => resolve({ ok: false, error: `не удалось связаться с Redmine: ${e.message}` }));
+		req.on("error", e => {
+			// Ошибка про сертификат почти всегда лечится одним флагом — подсказываем
+			// его прямо в тексте, иначе придётся лезть в документацию
+			const hint = /certificate/i.test(e.message) && !REDMINE_TLS_INSECURE
+				? " (если перед Redmine прокси с самоподписанным сертификатом — помогает REDMINE_TLS_INSECURE=true в .env)"
+				: "";
+
+			resolve({ ok: false, error: `не удалось связаться с Redmine: ${e.message}${hint}` });
+		});
 		req.end(payload);
 	});
 };
@@ -561,5 +581,14 @@ app.use((err, req, res, next) => {
 	if (res.headersSent) return next(err);
 	res.status(500).json({ status: "error", message: err.message });
 });
+
+if (REDMINE_TLS_INSECURE) {
+	// Предупреждение при каждом старте: без него режим легко забыть и оставить
+	// включённым после того, как счётчик Redmine сменили на настоящий сертификат
+	console.warn(
+		"ВНИМАНИЕ: REDMINE_TLS_INSECURE=true — сертификат Redmine не проверяется, " +
+			"соединение с ним не защищено от подмены"
+	);
+}
 
 app.listen(PORT, () => console.log(`API running on ${PORT}`));

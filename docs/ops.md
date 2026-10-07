@@ -54,6 +54,7 @@ docker compose up -d --build
 | `SEO3_TOKEN` | — | api | Ключ API пользователя Redmine для комментариев в задачах. Без него комментарии не публикуются, сама проверка работает |
 | `REDMINE_URL` | `https://seo3.altera` | api | Адрес инсталляции Redmine для комментариев. Даёт имя сайта: из него берутся Host, SNI и путь. Отличается от `CORS_ORIGIN` только если комментарии идут в другой Redmine |
 | `REDMINE_IP` | — | api | IP Redmine для подключения, когда имя из `REDMINE_URL` из контейнера не резолвится. Пусто — подключение по имени |
+| `REDMINE_TLS_INSECURE` | `false` | api | `true`/`1`/`yes` — не проверять сертификат Redmine. Нужно для прокси с самоподписанным сертификатом, **ослабляет защиту соединения** |
 | `FRONTEND_PORT` | `15555` | frontend | Порт контейнера фронтенда на `127.0.0.1`, для отладки |
 | `MBO_VERSION` | `0.0.1` | frontend | Версия, подставляется в `mbo_main.js` |
 | `DOCS_PORT` | `5050` | docs | Порт контейнера документации на `127.0.0.1` (внутри nginx всегда 80) |
@@ -75,6 +76,7 @@ CORS_ORIGIN=https://seo3.altera
 SEO3_TOKEN=xxxxxxxxxxxxxxxxxxxxxxxxxxxx
 REDMINE_URL=https://seo3.altera
 REDMINE_IP=188.124.39.141
+REDMINE_TLS_INSECURE=false
 
 FRONTEND_PORT=15555
 MBO_VERSION=0.0.1
@@ -157,8 +159,46 @@ IP берётся из A-записи `seo3.altera` (`dig +short seo3.altera`). 
 поменяется — обновить `REDMINE_IP` в `.env` и пересоздать API, иначе комментарии
 молча перестанут уходить, а сама проверка будет работать.
 
+### Самоподписанный сертификат перед Redmine
+
+Если соединение падает с `self-signed certificate` (или `SELF_SIGNED_CERT_IN_CHAIN`,
+`DEPTH_ZERO_SELF_SIGNED_CERT`), перед Redmine стоит прокси со своим сертификатом.
+Помогает флаг:
+
+```ini
+REDMINE_TLS_INSECURE=true
+```
+
+Принимаются `true`, `1`, `yes` (без учёта регистра), пусто или `false` — проверка
+включена. Значение по умолчанию — проверка включена, флаг включается явно.
+
+⚠ **Чем приходится платить.** Проверка сертификата — это и проверка того, что на
+том конце действительно Redmine. Выключив её, API больше не защищён от подмены
+сервера: тот, кто окажется посередине (или первым ответит по этому адресу),
+получит `X-Redmine-API-Key` из заголовка, а с ним — возможность писать комментарии
+во все задачи Redmine от имени этого пользователя. Имя в SNI при этом остаётся,
+поэтому сервер продолжает отдавать сертификат своего домена, но доверия к нему
+уже нет.
+
+Что можно сделать вместо флага, если есть доступ к сертификату:
+
+- добавить корневой сертификат в доверенные контейнера `api` — тогда проверка
+  сохранится, а цепочка доверия будет настоящей;
+- выпустить для этого имени нормальный сертификат.
+
+Пока флаг включён, при каждом старте API пишет в лог предупреждение — это
+намеренно, чтобы режим нельзя было забыть выключить после смены сертификата:
+
+```bash
+docker compose logs api | grep ВНИМАНИЕ
+```
+
+Список форматов файла: `true`, `1`, `yes` — включено; `false`, `0`, `no`,
+пусто — выключено.
+
 Переменные `.env` читаются compose **только при создании контейнера**, поэтому
-после правки `SEO3_TOKEN`, `REDMINE_URL` или `REDMINE_IP` нужен рестарт:
+после правки `SEO3_TOKEN`, `REDMINE_URL`, `REDMINE_IP` или `REDMINE_TLS_INSECURE`
+нужен рестарт:
 
 ```bash
 docker compose up -d api
@@ -282,7 +322,7 @@ git pull
 | `DOCS_PASSWORD` | `docker compose restart docs` |
 | `MBO_VERSION` | `docker compose up -d frontend` |
 | `DOMAIN` | `docker compose up -d frontend` и `docker compose up -d api` (домен нужен API для ссылок на отчёт в комментариях) |
-| `SEO3_TOKEN`, `REDMINE_URL`, `REDMINE_IP`, `CORS_ORIGIN` | `docker compose up -d api` |
+| `SEO3_TOKEN`, `REDMINE_URL`, `REDMINE_IP`, `REDMINE_TLS_INSECURE`, `CORS_ORIGIN` | `docker compose up -d api` |
 | `PORT`, `FRONTEND_PORT`, `DOCS_PORT`, `STORAGE_HOST_DIR` | `docker compose up -d` |
 
 ### Частая ошибка: забыли пересобрать API
@@ -493,6 +533,7 @@ docker compose up -d frontend
 | `Redmine ответил 403` | У пользователя нет права добавлять заметки в задаче |
 | `Redmine ответил 404` | Задачи с таким `issueId` нет или она недоступна пользователю |
 | `не удалось связаться с Redmine: fetch failed` | Имя `seo3.altera` не резолвится из контейнера. Прописать `REDMINE_IP` и пересоздать API |
+| `не удалось связаться с Redmine: ...self-signed certificate` | Перед Redmine прокси с самоподписанным сертификатом. Либо добавить корень в доверенные, либо `REDMINE_TLS_INSECURE=true` — см. раздел выше |
 | `не удалось связаться с Redmine: ...HOSTNAME_MISMATCH` или `SELF_SIGNED_CERT_IN_CHAIN` | Проверка сертификата идёт не по тому имени: проверьте `REDMINE_URL`, имя из него уходит и в Host, и в SNI |
 | `ETIMEDOUT` | Не дождались ответа за 15 секунд: Redmine недоступен из контейнера или перегружен |
 | `ECONNREFUSED` | На `REDMINE_IP` никто не слушает 443 — проверьте адрес |
