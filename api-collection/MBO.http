@@ -1,0 +1,21 @@
+# MBO
+
+###
+# @name Создать проект
+POST {{baseUrl}}/site/{{site_id}}
+
+###
+# @name Запуск теста
+POST {{baseUrl}}/site/{{site_id}}/test
+
+###
+# @name Подтвердить результат
+POST {{baseUrl}}/site/{{site_id}}/approve
+
+###
+# @name Удалить проект
+DELETE {{baseUrl}}/site/{{site_id}}
+
+###
+# @name создание референсов
+POST {{baseUrl}}/site/{{site_id}}/reference
