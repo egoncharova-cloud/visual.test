@@ -90,6 +90,9 @@ Docsify — это markdown плюс расширения. Работает вс
 - Внутренние ссылки — с расширением `.md`, иначе docsify не найдёт страницу.
 - Примеры `curl` — с плейсхолдером `<name>` или конкретным `seo3`,
   чтобы можно было скопировать и заменить.
+- Адреса в примерах — через домен (`https://autotests.altera-test.ru`),
+  потому что наружу открыт только прокси на 443. Локальные порты
+  `127.0.0.1` упоминаются только в разделе про отладку.
 - Коды ошибок и названия полей — в обратных кавычках, чтобы читалось как код.
 
 ## Где брать содержимое
@@ -101,8 +104,9 @@ Docsify — это markdown плюс расширения. Работает вс
 | API, коды ошибок, поля ответа | `backend/api/service.js` |
 | Шаблон `backstop.json`, разбор полей | `backend/api/service.js` (создание проекта) |
 | Хранилище, архивы отчётов | `backend/api/service.js` + каталог `backend/storage/` |
-| Фронтенд, `API_HOST`, кнопки | `frontend/mbo_main.js` |
-| Переменные окружения, порты | `backend/.env.example`, `backend/docker-compose.yml` |
+| Фронтенд, `API_HOST`, кнопки | `frontend/mbo_main.js` + `frontend/docker/` |
+| Переменные окружения, порты | `.env.example`, `docker-compose.yml` |
+| Адреса, маршрутизация, сертификат | `Caddyfile`, `docker-compose.yml` |
 | Документация, авторизация | `docs/docker/` |
 
 Изменили маршрут или добавили поле в ответ — правьте `api.md` в том же
@@ -120,8 +124,14 @@ Docsify — это markdown плюс расширения. Работает вс
 | `docs/docker/default.conf` | `docker compose up -d --build docs` |
 | `docs/docker/Dockerfile`, `entrypoint.sh` | `docker compose up -d --build docs` |
 | `backend/api/service.js` | `docker compose up -d --build api` |
+| `frontend/mbo_main.js` | Ничего. Контейнер подхватит сам, Ctrl+F5 в браузере |
+| `frontend/docker/*` | `docker compose up -d --build frontend` |
+| `backend/Dockerfile` | `docker compose up -d --build api` |
+| `Caddyfile` | `docker compose restart proxy` |
+| `docker-compose.yml` | `docker compose up -d` |
+| `DOMAIN` в `.env` | `docker compose up -d proxy frontend` |
+| `MBO_VERSION` в `.env` | `docker compose up -d frontend` |
 | `DOCS_PASSWORD` в `.env` | `docker compose restart docs` |
-| Добавлена новая зависимость docsify | `docker compose up -d --build docs` |
 
 Каталог `docs/` смонтирован в контейнер, поэтому правки содержимого видны сразу.
 Вендоренные библиотеки docsify лежат в образе по пути `/usr/share/nginx/vendor`
@@ -137,3 +147,5 @@ bind-mount их не перекрывает и правка `index.html` ост�
 | Не отрендерился код в блоке | Перед fence оставлены отступы |
 | Док грузит библиотеки из интернета | `index.html` ссылается на CDN вместо `vendor/…` |
 | `401` вместо документации | Не перезапущен контейнер после смены `DOCS_PASSWORD`, см. [ops.md](/ops.md) |
+| Страница открывается на `/docs/`, но markdown 404 | Потерялся `basePath: '/docs/'` в `docs/index.html` |
+| Вместо скрипта отдаётся HTML | `mbo_main.js` не перегенерирован: смотреть логи контейнера `frontend` |

@@ -18,7 +18,9 @@
 	<script>
 		window.$docsify = {
 			name: 'VRT-сервис',
-			nameLink: '/',
+			// nameLink намеренно не задан: по умолчанию docsify берёт
+			// window.location.pathname, то есть /docs/. Явный '/' увёл бы
+			// ссылку на корень домена, где живёт API.
 			homepage: 'index.md',
 			loadSidebar: '_sidebar.md',
 			loadNavbar: false,
@@ -27,6 +29,10 @@
 			auto2top: true,
 			maxLevel: 4,
 			routerMode: 'hash',
+			// Документация открывается по адресу https://<домен>/docs/, поэтому
+			// markdown и статику docsify надо запрашивать оттуда же. Без basePath
+			// библиотека пойдёт в корень домена и получит 404 от API
+			basePath: '/docs/',
 			search: {
 				placeholder: 'Поиск по документации',
 				noData: 'Ничего не найдено',

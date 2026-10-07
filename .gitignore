@@ -15,3 +15,6 @@ sftp.json
 !/backend/storage/sites/.gitkeep
 /backend/api/node_modules
 /backend/api/package-lock.json
+
+# Локальная конфигурация с кредами (шаблон — .env.example)
+.env

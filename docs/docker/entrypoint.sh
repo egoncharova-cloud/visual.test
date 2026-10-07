@@ -1,12 +1,12 @@
 #!/bin/sh
 # Генерация htpasswd из переменных окружения (.env -> docker-compose.yml -> env_file).
-# Пароль в репозитории не хранится: DOCS_PASSWORD живёт только в backend/.env,
+# Пароль в репозитории не хранится: DOCS_PASSWORD живёт только в .env в корне,
 # который уже в .gitignore. Файл .htpasswd живёт только в файловой системе контейнера
 # и пересоздаётся при каждом старте, поэтому смена пароля = правка .env + restart.
 set -e
 
 if [ -z "${DOCS_USER}" ] || [ -z "${DOCS_PASSWORD}" ]; then
-	echo "DOCS_USER или DOCS_PASSWORD не заданы. Заполни их в backend/.env (образец - backend/.env.example)" >&2
+	echo "DOCS_USER или DOCS_PASSWORD не заданы. Заполни их в .env (образец - .env.example)" >&2
 	exit 1
 fi
 

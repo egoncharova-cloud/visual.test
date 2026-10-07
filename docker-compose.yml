@@ -1,0 +1,91 @@
+# Всё поднимается отсюда: docker compose up -d --build
+# Наружу смотрит только proxy (443). Остальные сервисы слушают 127.0.0.1 —
+# прямой доступ к API по http снаружи не нужен и только провоцирует mixed content.
+
+# Имя проекта зафиксировано: иначе оно выводилось бы из имени каталога и
+# при переезде контейнеры получили бы другие имена, а старые остались бы висеть.
+name: mbobackstopjs
+
+services:
+  proxy:
+    # HTTPS для домена из .env: сертификат Let's Encrypt выпускается и
+    # обновляется здесь же, вручную ничего настраивать не нужно.
+    image: caddy:2-alpine
+    depends_on:
+      - api
+      - frontend
+      - docs
+    # Caddy читает {$DOMAIN} и {$ACME_EMAIL} прямо из окружения, поэтому
+    # шаблонизатор конфига не нужен
+    environment:
+      DOMAIN: "${DOMAIN}"
+      # ${VAR:?текст} - compose ругается понятной строкой, если переменная не
+      # задана. Без почты Caddy просто не стартует с невнятной ошибкой про email
+      ACME_EMAIL: "${ACME_EMAIL:?задайте ACME_EMAIL в .env — почта для Let's Encrypt}"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # Сертификаты и служебные данные: без томов Caddy выпускает сертификат
+      # заново на каждом старте и упирается в лимит Let's Encrypt
+      - caddy_data:/data
+      - caddy_config:/config
+    ports:
+      - "${HTTPS_PORT:-443}:443"
+    # Порт 80 не публикуется: на сервере его держит системный nginx, а
+    # сертификат берётся по tls-alpn-01 на 443
+    restart: unless-stopped
+
+  api:
+    build: ./backend
+    working_dir: /app
+    # Настройки читаются из .env в корне (шаблон — .env.example)
+    env_file:
+      - .env
+    volumes:
+      # Путь на хосте задаётся отдельно от пути внутри контейнера: в коде
+      # пути абсолютные и завязаны на /storage
+      - "${STORAGE_HOST_DIR:-./backend/storage}:${STORAGE_DIR:-/storage}"
+    ports:
+      # Только для локальной проверки и отладки, снаружи недоступно
+      - "127.0.0.1:${PORT:-5555}:${PORT:-5555}"
+    # Поднимать после падения и после перезагрузки хоста; docker compose stop отключает
+    restart: unless-stopped
+
+  frontend:
+    # Контекст сборки — каталог с образом, скрипт в образ не попадает:
+    # он монтируется отдельно, поэтому правки видны без пересборки
+    build:
+      context: ./frontend/docker
+    # Скрипт монтируется из репозитория: правки в mbo_main.js попадают
+    # в контейнер сразу, пересборка и рестарт не нужны
+    volumes:
+      - ./frontend:/usr/share/nginx/html:ro
+    # Подставляются в mbo_main.js через envsubst при старте контейнера и при
+    # каждой правке файла. Хост берётся из DOMAIN — вводится один раз. Скрипт
+    # ходит в API по https, иначе браузер заблокирует запрос со страницы MBO.
+    environment:
+      MBO_API_HOST: "https://${DOMAIN}"
+      MBO_VERSION: "${MBO_VERSION:-0.0.1}"
+    ports:
+      # Отладка: http://127.0.0.1:15555/mbo_main.js
+      - "127.0.0.1:${FRONTEND_PORT:-15555}:80"
+    restart: unless-stopped
+
+  docs:
+    # Сборка образа документации: nginx + вендоренный docsify + basic-auth
+    build: ./docs/docker
+    env_file:
+      - .env
+    volumes:
+      # Markdown лежит прямо в репозитории и монтируется только на чтение,
+      # поэтому правка .md видна без пересборки и перезапуска
+      - ./docs:/usr/share/nginx/html:ro
+    ports:
+      # Внутри контейнера nginx всегда слушает 80, наружу — DOCS_PORT на 127.0.0.1.
+      # Основной путь к документации — https://<DOMAIN>/docs/
+      - "127.0.0.1:${DOCS_PORT:-5050}:80"
+    # Поднимать после падения и после перезагрузки хоста; docker compose stop отключает
+    restart: unless-stopped
+
+volumes:
+  caddy_data:
+  caddy_config:

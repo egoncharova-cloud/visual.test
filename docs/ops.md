@@ -2,44 +2,76 @@
 
 ## Порядок запуска
 
-```bash
-cd backend
-docker compose up --build
-```
+Всё поднимается из корня репозитория одной командой:
 
-Поднимаются оба сервиса:
+```bash
+docker compose up -d --build
+```
 
 | Сервис | Порт внутри | Порт снаружи | Проверка |
 |---|---|---|---|
-| `api` | 5555 | `5555` | `curl http://localhost:5555/` |
-| `docs` | 80 | `5050` | `curl -u <user>:<pass> http://localhost:5050/` |
+| `proxy` | 443 | `443` | `curl -I https://autotests.altera-test.ru/` |
+| `api` | 5555 | `127.0.0.1:5555` | `curl http://127.0.0.1:5555/` |
+| `frontend` | 80 | `127.0.0.1:15555` | `curl http://127.0.0.1:15555/mbo_main.js` |
+| `docs` | 80 | `127.0.0.1:5050` | `curl -u <user>:<pass> http://127.0.0.1:5050/` |
 
-Фоновый режим — `docker compose up -d --build`.
+Наружу открыт только `443`. Три остальных порта слушают `127.0.0.1` — это
+осознанно: прямой доступ к API по `http://` снаружи означал бы смешанный
+контент на странице MBO и неавторизованный доступ к отчётам.
 
 ⚠ Запускать `node service.js` на хосте нельзя. Пути в коде абсолютные и завязаны
 на `/storage`, и без compose-mount'а `/storage` не существует. Локальный
 `npm install` в `backend/api` имеет смысл только для редактора — не для запуска.
 
+## Требования к домену
+
+- A/DNS-запись `DOMAIN` должна указывать на этот сервер **до** первого старта
+  `proxy`, иначе Caddy не сможет выпустить сертификат;
+- порт 443 на сервере должен быть свободен — если занят, контейнер не
+  поднимется с ошибкой bind;
+- порт 80 публиковать не нужно: он занят системным nginx, а сертификат
+  берётся по `tls-alpn-01` на 443.
+
+Сертификат Let's Encrypt выпускается и обновляется контейнером `proxy`
+автоматически, вручную ничего продлевать не нужно. Тома `caddy_data` и
+`caddy_config` хранят сертификаты: без них каждый старт выпускал бы сертификат
+заново и упирался в лимиты Let's Encrypt.
+
 ## Переменные окружения
 
-Все настройки приходят из `backend/.env` (в репозитории его нет, образец —
-`backend/.env.example`). Compose подхватывает файл через `env_file`.
+Все настройки приходят из `.env` в корне (в репозитории его нет, образец —
+`.env.example`). Compose подхватывает файл через `env_file`.
 
 | Переменная | По умолчанию | Где используется | Смысл |
 |---|---|---|---|
-| `PORT` | `5555` | API | Порт HTTP-сервера. Пробрасывается и внутрь контейнера, и наружу |
-| `STORAGE_DIR` | `/storage` | API | Точка монтирования хранилища. Из неё собираются `SITES_DIR` и `RESULTS_DIR` |
-| `CORS_ORIGIN` | `https://seo3.altera` | API | Список разрешённых origin через запятую. `*` — пустить всех |
-| `DOCS_PORT` | `5050` | docs | Порт, который публикуется наружу (внутри nginx всегда 80) |
+| `DOMAIN` | — | proxy, frontend | Домен сервиса. Только домен, без `http://` и без порта. Вводится один раз, из него собираются маршруты, сертификат и `API_HOST` |
+| `ACME_EMAIL` | — | proxy | Почта для аккаунта Let's Encrypt. Обязательна: без неё Caddy не стартует |
+| `HTTPS_PORT` | `443` | proxy | Порт, который публикуется наружу |
+| `PORT` | `5555` | api | Порт HTTP-сервера. Пробрасывается и внутрь контейнера, и на `127.0.0.1` |
+| `STORAGE_DIR` | `/storage` | api | Точка монтирования хранилища внутри контейнера. Из неё собираются `SITES_DIR` и `RESULTS_DIR` |
+| `STORAGE_HOST_DIR` | `./backend/storage` | api | Путь к хранилищу на хосте для bind mount. Данные лежат именно здесь, менять без переноса нельзя |
+| `CORS_ORIGIN` | `https://seo3.altera` | api | Список разрешённых origin через запятую. `*` — пустить всех |
+| `FRONTEND_PORT` | `15555` | frontend | Порт контейнера фронтенда на `127.0.0.1`, для отладки |
+| `MBO_VERSION` | `0.0.1` | frontend | Версия, подставляется в `mbo_main.js` |
+| `DOCS_PORT` | `5050` | docs | Порт контейнера документации на `127.0.0.1` (внутри nginx всегда 80) |
 | `DOCS_USER` | — | docs | Логин для документации. Обязателен |
 | `DOCS_PASSWORD` | — | docs | Пароль для документации. Обязателен |
 
 ### Пример `.env`
 
 ```ini
+DOMAIN=autotests.altera-test.ru
+ACME_EMAIL=admin@altera-test.ru
+
+HTTPS_PORT=443
+
 PORT=5555
 STORAGE_DIR=/storage
+STORAGE_HOST_DIR=./backend/storage
 CORS_ORIGIN=https://seo3.altera
+
+FRONTEND_PORT=15555
+MBO_VERSION=0.0.1
 
 DOCS_PORT=5050
 DOCS_USER=docs
@@ -47,6 +79,8 @@ DOCS_PASSWORD=change_me_strong
 ```
 
 `.env` в `.gitignore`, секреты в репозиторий не попадают.
+
+⚠ Значения в `.env` — только ASCII, без кириллицы и без BOM.
 
 ### Требования к `DOCS_PASSWORD`
 
@@ -62,7 +96,7 @@ entrypoint при каждом старте контейнера из `DOCS_USER
 Смена пароля:
 
 ```bash
-# правка backend/.env, затем
+# правка .env в корне, затем
 docker compose restart docs
 ```
 
@@ -98,23 +132,38 @@ CORS_ORIGIN=https://seo3.altera,https://seo4.altera
 Документация закрыта basic-auth на уровне nginx, без приложения и без базы:
 проверка пароля делается сервером nginx.
 
+Основной путь — по домену, пароль приходит по HTTPS:
+
 ```bash
 # без логина
-curl -I http://localhost:5050/
-# HTTP/1.1 401 Unauthorized
-# WWW-Authenticate: Basic realm="VRT docs"
+curl -I https://autotests.altera-test.ru/docs/
+# HTTP/2 401
+# www-authenticate: Basic realm="VRT docs"
 
 # с логином
-curl -u docs:change_me_strong http://localhost:5050/
+curl -u docs:change_me_strong https://autotests.altera-test.ru/docs/
 # 200, рендерится index.md
 ```
 
-⚠ Пока порт 5050 отдаётся по голому HTTP, пароль уходит по сети в кодировке
-Base64 — это не шифрование, а обратимое преобразование. Формально basic-auth
-приемлем только внутри доверенной сети или за HTTPS-прокси. Когда появится
-прокси с сертификатом, в `docs/docker/default.conf` добавляется
-`listen 443 ssl` — схема авторизации при этом не меняется, htpasswd работает
-тот же самый.
+⚠ Локальный порт 5050 отдаётся по голому HTTP, пароль уходит по сети в
+кодировке Base64 — это не шифрование, а обратимое преобразование. Он нужен
+только для отладки на самом сервере; снаружи доступен лишь путь `/docs/` за
+прокси, где соединение защищено сертификатом.
+
+## Маршрутизация на домене
+
+| Путь | Сервис | Что происходит с URL |
+|---|---|---|
+| `/mbo_main.js` | `frontend:80` | как есть |
+| `/docs` | — | 302 на `/docs/` |
+| `/docs/*` | `docs:80` | префикс `/docs` срезается: `/docs/api.md` → `/api.md` |
+| всё остальное | `api:5555` | как есть: `/`, `/site/*`, `/results/*` |
+
+Срез префикса сделан директивой `handle_path` в `Caddyfile`: благодаря ему
+nginx документации отдаёт свой корень и не нужно ни перекладывать файлы, ни
+дублировать конфиг под другой префикс. В `docs/index.html` при этом обязательно
+задан `basePath: '/docs/'` — иначе docsify запросит `/index.md` от корня домена
+и получит 404 от API.
 
 ## Полезные команды
 
@@ -125,6 +174,7 @@ docker compose ps
 # логи сервисов
 docker compose logs -f
 docker compose logs -f api
+docker compose logs -f proxy
 docker compose logs -f docs
 
 # перезапуск без пересборки
@@ -133,33 +183,91 @@ docker compose restart docs
 # пересборка (нужна после правки Dockerfile или кода API)
 docker compose up -d --build
 
-# только API, без документации
+# только API, без остального
 docker compose up -d api
+
+# пересоздать фронтенд после смены DOMAIN или MBO_VERSION в .env
+docker compose up -d frontend
+
+# проверить, что Caddyfile валиден, не трогая работающий прокси
+docker compose exec proxy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
 
 # остановить (контейнеры останутся, до следующего up не поднимутся)
 docker compose stop
 ```
 
-Оба сервиса объявлены с `restart: unless-stopped`, поэтому перезапускаются после
-падения и после перезагрузки хоста. `docker compose stop` отключает их до
+Все четыре сервиса объявлены с `restart: unless-stopped`, поэтому перезапускаются
+после падения и после перезагрузки хоста. `docker compose stop` отключает их до
 следующего `up`.
 
 ## Проверка после выкладки
 
 ```bash
-curl http://localhost:5555/                          # {"status":"im ok"}
-curl -u docs:pass http://localhost:5050/             # 200 + HTML документации
-docker compose config                                # сервисы резолвятся, .env подхватан
-docker compose ps                                    # оба Up
+curl https://autotests.altera-test.ru/                             # {"status":"im ok"}
+curl -I https://autotests.altera-test.ru/mbo_main.js               # 200, application/javascript
+curl -I https://autotests.altera-test.ru/docs/                     # 401
+curl -u docs:pass https://autotests.altera-test.ru/docs/            # 200 + HTML документации
+curl -i -H "Origin: https://seo3.altera" https://autotests.altera-test.ru/ | grep -i access-control
+docker compose config                                             # сервисы резолвятся, .env подхватан
+docker compose ps                                                 # все Up
 ```
 
 ## Troubleshooting
+
+### `proxy` перезапускается, в логах ошибка сертификата
+
+Самая частая проблема первой выкладки. Проверять в таком порядке:
+
+```bash
+docker compose logs proxy
+```
+
+| Сообщение | Причина | Что делать |
+|---|---|---|
+| `no such host` | DNS не резолвит `DOMAIN` | Настроить A-запись, дождаться распространения, `docker compose up -d proxy` |
+| `certificate obtain failed` + лимиты | Caddy выпускал сертификат заново при каждом старте | Проверить, что тома `caddy_data`/`caddy_config` на месте: `docker volume ls | grep caddy` |
+| `bind: address already in use` | Порт 443 занят на сервере | Освободить 443, `docker compose up -d proxy` |
+| `Caddyfile: ... is not valid` | Ошибка в конфиге | `docker compose exec proxy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile` |
+
+Caddy сам ретраит выпуск сертификата, поэтому после исправления DNS иногда
+достаточно подождать несколько минут без перезапуска.
+
+### `proxy` не поднимается: порт 443 уже занят
+
+Порт 443 держит другой процесс на хосте — это самая частая причина неудачной
+первой выкладки. Кто слушает:
+
+```bash
+ss -tlnp | grep :443
+```
+
+Освободить порт и поднять заново.
+
+### Старая выкладка мешает: API не стартует
+
+Если контейнер API падает с `address already in use` на 5555, значит на сервере
+уже работает API из предыдущего compose-проекта. Снести его:
+
+```bash
+docker compose -p mbobackstopjs down
+```
+
+Имя проекта зафиксировано в `docker-compose.yml` (`name: mbobackstopjs`), чтобы
+при переезде каталога compose контейнеры не получили новые имена, а старые
+остались висеть.
 
 ### Документация отдаёт 401
 
 - нет/неверные `DOCS_USER`, `DOCS_PASSWORD` в `.env`, контейнер не перезапущен;
 - посмотреть лог старта: `docker compose logs docs` — при нарушении требований
   к паролю там будет причина.
+
+### `/docs/` открывается, но страницы не грузятся
+
+Почти всегда виноват `basePath` в `docs/index.html`: без `basePath: '/docs/'`
+docsify запрашивает markdown от корня домена, где живёт API, и получает `404`.
+Быстрая проверка в браузере на вкладке Network: должен быть запрос
+`/docs/index.md`, а не `/index.md`.
 
 ### В браузере кнопки не работают, `Cannot read properties of undefined`
 
@@ -168,15 +276,22 @@ docker compose ps                                    # оба Up
 
 ### `Mixed Content ... requested an insecure resource`
 
-В `frontend/mbo_main.js` указан `API_HOST` с `http://` на HTTPS-странице.
-Переключить на `https://` и обновить файл в статике с Ctrl+F5.
+В `DOMAIN` в `.env` попалось `http://`, `https://` или адрес с портом —
+`MBO_API_HOST` собирается из него как `https://${DOMAIN}` и получается
+`https://https://…`. В `DOMAIN` пишется **только домен**. После правки:
+
+```bash
+docker compose up -d frontend
+```
+
+Проверить, что реально отдаётся: `curl https://autotests.altera-test.ru/mbo_main.js | head -4`.
 
 ### В логах браузера `API вернул не-JSON ответ (HTTP 404)`
 
 Обычно это попытка открыть несуществующий проект. `POST /site/:name/reference`,
 `/test` и `/approve` требуют существующего `backstop.json` и отвечают `404`
-с JSON — если пришёл не-JSON, значит запрос ушёл по другому адресу, и,
-вероятнее всего, это был `API_HOST` без схемы или с лишним слэшем.
+с JSON — если пришёл не-JSON, значит запрос ушёл по другому адресу. Частая
+причина — `$` в `API_HOST` не подставился, и адрес схлопнулся в мусор.
 
 ### `report_unavailable` от `/test`
 
@@ -212,13 +327,13 @@ docker compose ps                                    # оба Up
 ### Порт занят
 
 ```bash
-# что слушает 5050
-docker compose ps
-netstat -ano | findstr :5050
+# что слушает 5555
+ss -tlnp | grep :5555
 ```
 
-Порт меняется в `.env` через `DOCS_PORT` (наружу), внутри контейнера nginx
-всегда слушает 80 — править `default.conf` при этом не нужно.
+Порт API меняется в `.env` через `PORT` — он же попадает и внутрь контейнера,
+поэтому `default.conf` править не нужно. Аналогично `DOCS_PORT` и
+`FRONTEND_PORT`, но внутри контейнеров nginx всегда слушает 80.
 
 ### Правится `.md`, а страница не меняется
 
@@ -230,15 +345,15 @@ netstat -ano | findstr :5050
 ### `npm install` в образе падает
 
 Нужен доступ к npm-реестру на хосте во время `docker compose up --build`.
-Сборка образа в сети, где registry недоступен, невозможна — оба образа
-(`api` и `docs`) тянут зависимости при сборке.
+Сборка образа в сети, где registry недоступен, невозможна — образы `api`,
+`docs` и `frontend` тянут зависимости при сборке.
 
 ## Кодировка файлов конфигурации
 
-`.env.example`, `docker-compose.yml`, `.gitignore` и исходники хранятся в UTF-8
-без BOM — кириллица в комментариях читается корректно.
+`.env.example`, `docker-compose.yml`, `Caddyfile`, `.gitignore` и исходники
+хранятся в UTF-8 без BOM — кириллица в комментариях читается корректно.
 
-Единственный файл, где ограничение реально действует, — `backend/.env`: он
+Единственный файл, где ограничение реально действует, — `.env` в корне: он
 держится в ASCII, без кириллицы и без BOM. Compose читает его как текст, и
 не-ASCII символы в значении могут прочитаться непредсказуемо.
 

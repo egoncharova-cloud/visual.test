@@ -1,6 +1,10 @@
 # API
 
-Базовый адрес: `http://<host>:5555`.
+Базовый адрес: `https://autotests.altera-test.ru` (домен из `DOMAIN` в `.env`).
+
+Порт API наружу не публикуется — домен работает через прокси, который
+перенаправляет запросы на контейнер `api`. Для локальной отладки на самом
+сервере доступен `http://127.0.0.1:5555`.
 
 Все маршруты, кроме `GET /`, имеют вид `/site/:name`, где `:name` — код проекта
 в Redmine (например `seo3`). API **не имеет собственной авторизации** — доступ
@@ -67,7 +71,7 @@
 Проверка живости. Единственный маршрут без валидации имени и без побочных эффектов.
 
 ```bash
-curl http://localhost:5555/
+curl https://autotests.altera-test.ru/
 ```
 
 ```json
@@ -87,7 +91,7 @@ curl http://localhost:5555/
 все правки сценариев и вьюпортов, сделанные вручную, сохранятся.
 
 ```bash
-curl -X POST http://localhost:5555/site/seo3
+curl -X POST https://autotests.altera-test.ru/site/seo3
 ```
 
 ```json
@@ -131,7 +135,7 @@ curl -X POST http://localhost:5555/site/seo3
 ```
 
 ```bash
-curl -X POST http://localhost:5555/site/seo3/reference
+curl -X POST https://autotests.altera-test.ru/site/seo3/reference
 ```
 
 ```json
@@ -160,7 +164,7 @@ curl -X POST http://localhost:5555/site/seo3/reference
 и пригоден для Telegram).
 
 ```bash
-curl -X POST http://localhost:5555/site/seo3/test
+curl -X POST https://autotests.altera-test.ru/site/seo3/test
 ```
 
 ### Важно про код ответа
@@ -254,7 +258,7 @@ curl -X POST http://localhost:5555/site/seo3/test
 этого следующий прогон будет сравниваться с ними, а не с предыдущим эталоном.
 
 ```bash
-curl -X POST http://localhost:5555/site/seo3/approve
+curl -X POST https://autotests.altera-test.ru/site/seo3/approve
 ```
 
 ```json
@@ -289,7 +293,7 @@ approve ничего осмысленного не сделает.
 Если проекта не существует, ошибки нет — `fs.rm` идёт с `force: true`.
 
 ```bash
-curl -X DELETE http://localhost:5555/site/seo3
+curl -X DELETE https://autotests.altera-test.ru/site/seo3
 ```
 
 ```json

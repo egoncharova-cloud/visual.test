@@ -1,0 +1,41 @@
+# Обратный прокси с автоматическим TLS (Let's Encrypt).
+#
+# Домен берётся из единственной переменной DOMAIN (docker-compose.yml →
+# environment), почта для аккаунта Let's Encrypt — из ACME_EMAIL. Значения
+# подставляет сам Caddy на старте, шаблонизатор конфига не нужен.
+#
+# Скрипт для MBO и API живут на одном origin по https — поэтому страница
+# MBO (открытая по https) не блокирует ни сам скрипт, ни его fetch-запросы
+# как Mixed Content.
+{
+	email {$ACME_EMAIL}
+}
+
+{$DOMAIN} {
+	encode zstd gzip
+
+	# Редирект /docs → /docs/, иначе префикс не совпадёт и запрос уйдёт в API
+	@docs_root path /docs
+	redir @docs_root /docs/ 302
+
+	# Скрипт для MBO/Redmine
+	handle /mbo_main.js {
+		reverse_proxy frontend:80
+	}
+
+	# Документация: handle_path срезает префикс /docs, поэтому nginx отдаёт
+	# свой корень (/ → index.html, /index.md, /vendor/…)
+	handle_path /docs/* {
+		reverse_proxy docs:80
+	}
+
+	# API, статика отчётов и всё остальное
+	handle {
+		reverse_proxy api:5555
+	}
+
+	log {
+		output stdout
+		format console
+	}
+}

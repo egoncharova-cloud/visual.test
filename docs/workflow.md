@@ -66,7 +66,7 @@
 страницы — код проекта в Redmine, и оно же используется во всех маршрутах.
 
 ```bash
-curl -X POST http://localhost:5555/site/seo3
+curl -X POST https://autotests.altera-test.ru/site/seo3
 ```
 
 Что произойдёт:
@@ -112,7 +112,7 @@ curl -X POST http://localhost:5555/site/seo3
 сравнений, поэтому делать их нужно на **заведомо правильном** состоянии сайта.
 
 ```bash
-curl -X POST http://localhost:5555/site/seo3/reference
+curl -X POST https://autotests.altera-test.ru/site/seo3/reference
 ```
 
 ```json
@@ -130,7 +130,7 @@ curl -X POST http://localhost:5555/site/seo3/reference
 Кнопка «🔍 Проверить визуально».
 
 ```bash
-curl -X POST http://localhost:5555/site/seo3/test
+curl -X POST https://autotests.altera-test.ru/site/seo3/test
 ```
 
 Ответ содержит готовый текстовый `summary` (с эмодзи и разделителем) —
@@ -191,7 +191,7 @@ curl -X POST http://localhost:5555/site/seo3/test
 прогон будет сравниваться с ними.
 
 ```bash
-curl -X POST http://localhost:5555/site/seo3/approve
+curl -X POST https://autotests.altera-test.ru/site/seo3/approve
 ```
 
 ```json
@@ -229,7 +229,7 @@ curl -X POST http://localhost:5555/site/seo3/approve
 ## Шпаргалка по `curl`
 
 ```bash
-BASE=http://localhost:5555
+BASE=https://autotests.altera-test.ru
 NAME=seo3
 
 curl $BASE/                                  # живость
