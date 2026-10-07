@@ -165,6 +165,73 @@ nginx документации отдаёт свой корень и не нуж
 задан `basePath: '/docs/'` — иначе docsify запросит `/index.md` от корня домена
 и получит 404 от API.
 
+## Выкладка правок на сервер
+
+Общий порядок: забрать изменения с сервера и применить. Что именно нужно
+пересобирать — зависит от того, что поменялось.
+
+```bash
+cd /путь/к/репозиторию      # на сервере это каталог с docker-compose.yml
+git pull
+```
+
+Дальше — по таблице:
+
+| Что изменилось | Действие | Почему |
+|---|---|---|
+| `frontend/mbo_main.js` | ничего, только Ctrl+F5 в браузере | файл примонтирован в контейнер, entrypoint сам перегенерирует отдаваемую копию |
+| `docs/*.md` | ничего | документация тоже на bind mount |
+| `docs/index.html` | ничего | то же |
+| `backend/api/service.js` | `docker compose up -d --build api` | код лежит в образе, без пересборки контейнер продолжит старый |
+| `frontend/docker/*` | `docker compose up -d --build frontend` | изменился образ |
+| `docs/docker/*` | `docker compose up -d --build docs` | изменился образ |
+| `Caddyfile` | `docker compose restart proxy` | файл примонтирован, перезапуск достаточен |
+| `docker-compose.yml` | `docker compose up -d` | изменился состав сервисов |
+| `.env` | зависит от переменной, см. ниже | compose читает `.env` только при создании контейнера |
+
+### Что делать с `.env`
+
+Файл не коммитится, на сервере он свой: `git pull` его не трогает. Но значения
+в нём **не подхватываются на лету** — compose читает файл при создании
+контейнера.
+
+| Переменная | После правки |
+|---|---|
+| `DOCS_PASSWORD` | `docker compose restart docs` |
+| `MBO_VERSION` | `docker compose up -d frontend` |
+| `DOMAIN` | `docker compose up -d frontend` |
+| `PORT`, `FRONTEND_PORT`, `DOCS_PORT`, `STORAGE_HOST_DIR` | `docker compose up -d` |
+
+### Частая ошибка: забыли пересобрать API
+
+Правка `.js` в `backend/api/` не видна в работающем контейнере — код попадает
+в образ на этапе сборки. Если забыть `--build`, на сервере продолжит работать
+старая версия, и правка «не применится» без всяких ошибок.
+
+Проверка, что новая версия действительно внутри:
+
+```bash
+docker compose logs api --tail 5      # время старта контейнера
+docker compose up -d --build api      # пересобрать
+docker compose logs api --tail 5      # время старта должно измениться
+```
+
+### Как убедиться, что скрипт обновился
+
+Скрипт отдаётся с `Cache-Control: no-store`, но браузер или расширение всё
+равно могут держать старую версию:
+
+```bash
+# что лежит на диске (исходник)
+head -9 frontend/mbo_main.js
+# что реально отдаётся контейнером (с подставленными значениями)
+curl -s http://127.0.0.1:15555/mbo_main.js | head -9
+```
+
+В отдаваемой версии вместо `${MBO_API_HOST}` должен стоять реальный адрес
+`https://<домен>`. Если в выводе остался `${...}` — контейнер не перегенерировал
+файл, перезапустите его: `docker compose restart frontend`.
+
 ## Полезные команды
 
 ```bash
@@ -179,6 +246,7 @@ docker compose logs -f docs
 
 # перезапуск без пересборки
 docker compose restart docs
+docker compose restart proxy       # после правки Caddyfile
 
 # пересборка (нужна после правки Dockerfile или кода API)
 docker compose up -d --build
@@ -211,6 +279,10 @@ curl -i -H "Origin: https://seo3.altera" https://autotests.altera-test.ru/ | gre
 docker compose config                                             # сервисы резолвятся, .env подхватан
 docker compose ps                                                 # все Up
 ```
+
+Отдельно про скрипт: `curl https://autotests.altera-test.ru/mbo_main.js | head -9`
+должен показать `const API_HOST = 'https://<домен>'`, а не `${MBO_API_HOST}`.
+`${...}` в выводе означает, что контейнер отдаёт неподставленную копию.
 
 ## Troubleshooting
 

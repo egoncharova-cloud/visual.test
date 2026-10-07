@@ -57,6 +57,23 @@ docker compose exec proxy caddy validate --config /etc/caddy/Caddyfile --adapter
 cd backend/api && npm install      # локально, только если запускаешь вне Docker
 ```
 
+## Выкладка на сервер
+
+`git pull` в каталоге с `docker-compose.yml`, дальше — по тому, что менялось:
+
+| Что изменилось | Действие |
+|---|---|
+| `frontend/mbo_main.js`, `docs/*.md`, `docs/index.html` | ничего: bind mount, контейнер подхватывает сам, в браузере Ctrl+F5 |
+| `backend/api/service.js` | `docker compose up -d --build api` — код в образе, без `--build` правка не видна |
+| `frontend/docker/*`, `docs/docker/*` | `docker compose up -d --build <сервис>` |
+| `Caddyfile` | `docker compose restart proxy` |
+| `docker-compose.yml` | `docker compose up -d` |
+| `.env` | compose читает файл только при создании контейнера: `DOCS_PASSWORD` → `restart docs`, `MBO_VERSION`/`DOMAIN` → `up -d frontend`, порты → `up -d` |
+
+⚠ Правка `.js` в `backend/api/` без `--build` применяется **молча**: контейнер продолжает работать на старой версии, ошибок нет. Проверка — `docker compose logs api --tail 5`, время старта должно измениться после пересборки.
+
+Разбор целиком — в разделе [Эксплуатация](/ops.md), раздел «Выкладка правок на сервер».
+
 - Нет тестов, линтера, тайпчека и билда. Верификация изменений — вручную: `curl https://autotests.altera-test.ru/` возвращает `{"status":"im ok"}`, `curl -I https://autotests.altera-test.ru/docs/` — `401`, с логином — `200`, `curl -I https://autotests.altera-test.ru/mbo_main.js` — `200`.
 - `package-lock.json` в `.gitignore` — зависимости не зафиксированы.
 - Все сервисы запущены с `restart: unless-stopped` — поднимаются после падения и после перезагрузки хоста; `docker compose stop` отключает до следующего `up`.

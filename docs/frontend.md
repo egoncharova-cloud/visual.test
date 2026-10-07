@@ -230,6 +230,9 @@ const apiRequest = async (path, options = {}) => {
 docker compose up -d frontend
 ```
 
+Про выкладку правок на сервер целиком — в разделе
+[Эксплуатация](/ops.md).
+
 Кнопка «Удалить проект» закомментирована в `init()`:
 
 ```js
