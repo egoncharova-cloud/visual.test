@@ -243,6 +243,9 @@ const injectStyles = () => {
 
 		.vrt-form__section {
 			margin-bottom: 16px;
+		    background: #dfe7ef;
+		    border: 1px solid var(--vrt-head-bg);
+		    border-radius: 2px;
 		}
 
 		/* Заголовок сворачиваемой секции: тот же вид, что был у
@@ -257,7 +260,7 @@ const injectStyles = () => {
 			font-weight: bold;
 			color: var(--vrt-title);
 			background: var(--vrt-panel-bg);
-			border: 1px solid var(--vrt-border);
+			border-bottom: 1px solid var(--vrt-border);
 			border-radius: 2px;
 			list-style: none;
 			cursor: pointer;
@@ -303,18 +306,22 @@ const injectStyles = () => {
 		}
 
 		.vrt-form__inner {
-			padding-top: 6px;
+			padding: 6px;
+			display: flex;
+			flex-direction: column;
+			gap: 6px;
 		}
 
 		.vrt-form__rows {
-			margin-bottom: 6px;
+		    display: flex;
+		    flex-direction: column;
+		    gap: 6px;
 		}
 
 		.vrt-form__row {
 			display: flex;
 			align-items: flex-end;
 			gap: 8px;
-			margin-bottom: 8px;
 			padding: 8px;
 			background: var(--vrt-panel-bg);
 			border: 1px solid var(--vrt-border);
@@ -372,9 +379,9 @@ const injectStyles = () => {
 		/* Кнопки-инструменты строки: перестановка и удаление */
 		.vrt-form__tool {
 			flex: 0 0 auto;
-			width: 24px;
+			width: auto;
 			height: 24px;
-			padding: 0;
+			padding: 0 15px;
 			font-size: 12px;
 			line-height: 24px;
 			color: var(--vrt-text);
@@ -382,6 +389,7 @@ const injectStyles = () => {
 			border: 1px solid var(--vrt-border);
 			border-radius: 2px;
 			cursor: pointer;
+			align-self: flex-start;
 		}
 
 		.vrt-form__tool:hover {
@@ -1374,7 +1382,7 @@ const openConfigForm = (name, config) => {
 		const add = document.createElement('button');
 		add.type = 'button';
 		add.className = 'vrt-form__tool';
-		add.textContent = '+';
+		add.textContent = '+ Добавить';
 		add.title = addTitle;
 		add.addEventListener('click', onAdd);
 
