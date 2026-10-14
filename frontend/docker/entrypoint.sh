@@ -5,7 +5,7 @@ set -e
 
 SRC="${VRT_SRC:-/usr/share/nginx/html/vrt_main.js}"
 OUT="${VRT_OUT:-/var/www/generated/vrt_main.js}"
-VARS='${VRT_API_HOST} ${VRT_VERSION}'
+VARS='${VRT_API_HOST} ${VRT_VERSION} ${VRT_ADMIN_IDS}'
 
 mkdir -p "$(dirname "$OUT")"
 

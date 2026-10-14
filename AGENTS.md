@@ -10,7 +10,8 @@
   - Собирается в Docker (`backend/Dockerfile`: `node:20` + системные библиотеки Chromium + `npx playwright install`).
   - `backend/storage/` монтируется в контейнер как `/storage` (bind mount `${STORAGE_HOST_DIR}:${STORAGE_DIR}`) и содержит рантайм-данные: `sites/<name>/backstop.json`, `results/<name>/{ref,test,report,json_report,reports/<timestamp>}`.
 - `frontend/vrt_main.js` — userscript-подобный скрипт для страницы проекта Redmine. Вставляет кнопки в `.attributes .actions` (соседний блок — `#main-menu .issues.selected`), имя проекта берётся из `href` по regex `/^\/projects\/([^\/]+)\//`.
-  - **Права на кнопки** определяются по ID пользователя из блока `#loggedas` (`<a class="user active" href="/users/120">`). Список админов — массив `ADMIN_IDS` в начале файла. Админы видят все кнопки («Создать/Настроить проект», «Создать референс», «Проверить визуально»). Остальные — только «Проверить визуально» и «Открыть отчёт» (после прогона), и только если у проекта есть конфиг и создан референс; без конфига — сообщение «Визуальное тестирование не доступно, обратитесь к руководителю для подключения».
+  - **Права на кнопки** определяются по ID пользователя из блока `#loggedas` (`<a class="user active" href="/users/120">`). Список админов приходит из `.env` (`VRT_ADMIN_IDS`, через запятую) и подставляется в скрипт через envsubst — правится без пересборки. Админы видят все кнопки («Создать/Настроить проект», «Создать референс», «Проверить визуально»). Остальные — только «Проверить визуально» и «Открыть отчёт» (после прогона), и только если у проекта есть конфиг и создан референс; без конфига — сообщение «Визуальное тестирование не доступно, обратитесь к руководителю для подключения».
+  - **Отладка прав**: в консоли браузера `vrtIAmAdmin(true/false)` — включает/выключает админские кнопки для текущей страницы. Работает только если текущий пользователь есть в `VRT_ADMIN_IDS`; не-админы не могут включить себе админские кнопки.
   - **Раздаётся сервисом `frontend`** (`frontend/docker/`: `nginx:alpine` + `envsubst`), наружу — через прокси по `https://autotests.altera-test.ru/vrt_main.js`. В Redmine подключается этот адрес.
   - `frontend/` монтируется в контейнер (`./frontend:/usr/share/nginx/html:ro`). `frontend/docker/entrypoint.sh` перед стартом nginx прогоняет исходник через `envsubst` (подставляет `${VRT_API_HOST}`, `${VRT_VERSION}`) в `/var/www/generated/vrt_main.js` и раз в секунду сверяет md5 исходника — правка файла на хосте подхватывается сама, рестарт не нужен. Отдаётся именно сгенерированная копия (`location = /vrt_main.js` в `frontend/docker/default.conf`), с `Cache-Control: no-store`.
   - Значения приходят из `.env` в корне. `VRT_API_HOST` собирается в compose как `https://${DOMAIN}` — домен вводится один раз. Смена значения в `.env` требует `docker compose up -d frontend`; правка самого `vrt_main.js` — нет.
@@ -72,9 +73,29 @@ cd backend/api && npm install      # локально, только если з�
 | `frontend/docker/*`, `docs/docker/*` | `docker compose up -d --build <сервис>` |
 | `Caddyfile` | `docker compose restart proxy` |
 | `docker-compose.yml` | `docker compose up -d` |
-| `.env` | compose читает файл только при создании контейнера: `DOCS_PASSWORD` → `restart docs`, `VRT_VERSION` → `up -d frontend`, `DOMAIN` → `up -d frontend` + `up -d api`, `SEO3_TOKEN`/`REDMINE_URL`/`REDMINE_IP` → `up -d api`, порты → `up -d` |
+| `.env` | compose читает файл только при создании контейнера: `DOCS_PASSWORD` → `restart docs`, `VRT_VERSION` → `up -d frontend`, `VRT_ADMIN_IDS` → `up -d frontend`, `DOMAIN` → `up -d frontend` + `up -d api`, `SEO3_TOKEN`/`REDMINE_URL`/`REDMINE_IP` → `up -d api`, порты → `up -d` |
 
 ⚠ Правка `.js` в `backend/api/` без `--build` применяется **молча**: контейнер продолжает работать на старой версии, ошибок нет. Проверка — `docker compose logs api --tail 5`, время старта должно измениться после пересборки.
+
+### Деплой после правок прав доступа (ADMIN_IDS, vrtIAmAdmin)
+
+Текущие правки затронули `backend/api/service.js`, `frontend/vrt_main.js`, `.env.example` и `docker-compose.yml`. Порядок выкладки:
+
+```bash
+git pull
+
+# 1. Backend: расширен GET /site/:name/status (referenceExists)
+docker compose up -d --build api
+
+# 2. Frontend: VRT_ADMIN_IDS из .env подставляется через envsubst
+docker compose up -d frontend
+
+# 3. Проверка
+docker compose logs api --tail 5
+curl -I https://autotests.altera-test.ru/vrt_main.js
+```
+
+В браузере на странице проекта Redmine — Ctrl+F5. В консоли проверить роль: `vrtIAmAdmin(true/false)`.
 
 Разбор целиком — в разделе [Эксплуатация](/ops.md), раздел «Выкладка правок на сервер».
 
