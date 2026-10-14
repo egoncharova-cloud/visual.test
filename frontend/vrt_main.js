@@ -244,7 +244,7 @@ const injectStyles = () => {
 		.vrt-form__section {
 			margin-bottom: 16px;
 		    background: #dfe7ef;
-		    border: 1px solid var(--vrt-head-bg);
+		    border: 1px solid var(--vrt-border);
 		    border-radius: 2px;
 		}
 
@@ -318,6 +318,76 @@ const injectStyles = () => {
 		    gap: 6px;
 		}
 
+		/* Информационный блок в начале формы: сколько получится проверок
+		 * и что такое сценарий с вьюпортом. Первым он не для красоты —
+		 * человек должен видеть цену конфига до того, как начнёт его
+		 * наполнять, и сразу замечать, как она меняется */
+		.vrt-form__info {
+			margin-bottom: 12px;
+			padding: 8px 10px;
+			background: var(--vrt-head-bg);
+			border: 1px solid var(--vrt-border);
+			border-radius: 2px;
+		}
+
+		.vrt-form__total-title {
+			font-size: 13px;
+			line-height: 18px;
+			color: var(--vrt-title);
+		}
+
+		.vrt-form__total-title b {
+			font-size: 16px;
+		}
+
+		.vrt-form__total-note {
+			margin-top: 2px;
+			font-size: 11px;
+			line-height: 15px;
+			color: var(--vrt-text);
+		}
+
+		/* Предупреждение о нулевом числе проверок: пустое поле
+		 * скрывается правилом :empty ниже */
+		.vrt-form__total-warn {
+			margin-top: 4px;
+			font-size: 11px;
+			line-height: 15px;
+			color: #c0392b;
+		}
+
+		.vrt-form__total-warn:empty {
+			display: none;
+		}
+
+		/* Словарик: термин и его расшифровка */
+		.vrt-form__glossary {
+			margin: 8px 0 0;
+			padding: 6px 0 0;
+			border-top: 1px solid var(--vrt-border);
+			font-size: 11px;
+			line-height: 15px;
+			color: var(--vrt-text);
+		}
+
+		.vrt-form__glossary dt {
+			float: left;
+			clear: left;
+			width: 70px;
+			font-weight: bold;
+			color: var(--vrt-title);
+		}
+
+		.vrt-form__glossary dd {
+			margin: 0 0 2px 70px;
+		}
+
+		.vrt-form__glossary::after {
+			content: '';
+			display: block;
+			clear: both;
+		}
+
 		.vrt-form__row {
 			display: flex;
 			align-items: flex-end;
@@ -380,7 +450,7 @@ const injectStyles = () => {
 		.vrt-form__tool {
 			flex: 0 0 auto;
 			width: auto;
-			height: 24px;
+			height: auto;
 			padding: 0 15px;
 			font-size: 12px;
 			line-height: 24px;
@@ -1141,6 +1211,37 @@ const MAX_DIMENSION = 5000;
 const MAX_VIEWPORTS = 20;
 const MAX_SCENARIOS = 200;
 
+/* Формы слов для счётчиков в информационном блоке: 1 тест, 2 теста, 5 тестов */
+const TESTS_FORMS = ['тест', 'теста', 'тестов'];
+const SCENARIOS_FORMS = ['сценарий', 'сценария', 'сценариев'];
+const VIEWPORTS_FORMS = ['вьюпорт', 'вьюпорта', 'вьюпортов'];
+
+/**
+ * Русское склонение по числу: 1 сценарий, 2 сценария, 5 сценариев.
+ *
+ * Особые случаи — числа, оканчивающиеся на 11..14 (12 тестов, а не
+ * 12 теста), и числа с нулём на конце.
+ *
+ * @param {number} count
+ * @param {string[]} forms - формы для 1, 2-4 и 5-0
+ * @returns {string}
+ */
+const plural = (count, [one, few, many]) => {
+	const tail = Math.abs(count) % 100;
+	const last = tail % 10;
+
+	if (tail > 10 && tail < 20) {
+		return many;
+	}
+	if (last > 1 && last < 5) {
+		return few;
+	}
+	if (last === 1) {
+		return one;
+	}
+	return many;
+};
+
 /**
  * Пресет, совпадающий с размерами вьюпорта, — чтобы строка открылась
  * с выбранным в списке значением, а не с «Свой…».
@@ -1400,6 +1501,43 @@ const openConfigForm = (name, config) => {
 		return { section, rows, add, counter };
 	}
 
+	/* Информационный блок: сколько получится проверок и что такое
+	 * сценарий с вьюпортом. Пересчитывается renderTotal при каждом
+	 * структурном изменении секций */
+	const info = document.createElement('div');
+	info.className = 'vrt-form__info';
+
+	const totalTitle = document.createElement('div');
+	totalTitle.className = 'vrt-form__total-title';
+
+	const totalNote = document.createElement('div');
+	totalNote.className = 'vrt-form__total-note';
+
+	const totalWarn = document.createElement('div');
+	totalWarn.className = 'vrt-form__total-warn';
+
+	const glossary = document.createElement('dl');
+	glossary.className = 'vrt-form__glossary';
+
+	[
+		['Сценарий', 'одна проверяемая страница сайта: адрес, подпись в отчёте, пауза перед снимком и элементы, которые нужно скрыть'],
+		['Вьюпорт', 'размер окна, в котором снимается страница — в каждом вьюпорте делается свой снимок'],
+	].forEach(([term, text]) => {
+		const dt = document.createElement('dt');
+		dt.textContent = term;
+
+		const dd = document.createElement('dd');
+		dd.textContent = text;
+
+		glossary.appendChild(dt);
+		glossary.appendChild(dd);
+	});
+
+	info.appendChild(totalTitle);
+	info.appendChild(totalNote);
+	info.appendChild(totalWarn);
+	info.appendChild(glossary);
+
 	const error = document.createElement('span');
 	error.className = 'vrt-form__error';
 
@@ -1411,11 +1549,14 @@ const openConfigForm = (name, config) => {
 		viewports: null,
 		addScenario: null,
 		addViewport: null,
+		totalTitle,
+		totalNote,
+		totalWarn,
 	};
 
 	const scenarios = makeSection({
 		legend: 'Сценарии',
-		hint: 'число проверок = сценарии × вьюпорты',
+		hint: 'проверяемые страницы сайта',
 		addTitle: 'Добавить сценарий',
 		onAdd: () => {
 			readState();
@@ -1426,6 +1567,7 @@ const openConfigForm = (name, config) => {
 
 	const viewports = makeSection({
 		legend: 'Вьюпорты',
+		hint: 'размеры окна для снимка',
 		addTitle: 'Добавить вьюпорт',
 		onAdd: () => {
 			readState();
@@ -1441,6 +1583,7 @@ const openConfigForm = (name, config) => {
 	form.addScenario = scenarios.add;
 	form.addViewport = viewports.add;
 
+	body.appendChild(info);
 	body.appendChild(scenarios.section);
 	body.appendChild(viewports.section);
 
@@ -1499,6 +1642,35 @@ const openConfigForm = (name, config) => {
 		return label ? { label, ...VIEWPORT_PRESETS[label] } : { label: '', width: 1280, height: 800 };
 	}
 
+	/**
+	 * Пересчёт количества проверок.
+	 *
+	 * BackstopJS снимает каждый сценарий в каждом вьюпорте, поэтому
+	 * число проверок — это произведение. Показывается первым блоком и
+	 * меняется сразу: человек должен видеть, во сколько раз вырастет
+	 * прогон, прежде чем добавит строку.
+	 *
+	 * @returns {void}
+	 */
+	const renderTotal = () => {
+		const scenarios = state.scenarios.length;
+		const viewports = state.viewports.length;
+		const tests = scenarios * viewports;
+
+		// Число отдельным узлом: textContent съел бы форматирование
+		form.totalTitle.textContent = 'Количество тестов: ';
+		form.totalTitle.appendChild(Object.assign(document.createElement('b'), {
+			textContent: String(tests),
+		}));
+
+		form.totalNote.textContent =
+			`${tests} ${plural(tests, TESTS_FORMS)} — это ${scenarios} ${plural(scenarios, SCENARIOS_FORMS)} × ${viewports} ${plural(viewports, VIEWPORTS_FORMS)}`;
+
+		form.totalWarn.textContent = tests === 0
+			? 'Без сценариев или вьюпортов проверка ничего не снимет'
+			: '';
+	}
+
 	const renderScenarios = () => {
 		const rows = form.scenarios;
 		rows.textContent = '';
@@ -1546,6 +1718,7 @@ const openConfigForm = (name, config) => {
 
 		form.addScenario.disabled = state.scenarios.length >= MAX_SCENARIOS;
 		scenarios.counter.textContent = `${state.scenarios.length}`;
+		renderTotal();
 	}
 
 	const renderViewports = () => {
@@ -1601,6 +1774,7 @@ const openConfigForm = (name, config) => {
 
 		form.addViewport.disabled = state.viewports.length >= MAX_VIEWPORTS;
 		viewports.counter.textContent = `${state.viewports.length}`;
+		renderTotal();
 	}
 
 	/* --- Подвал и сохранение --- */
