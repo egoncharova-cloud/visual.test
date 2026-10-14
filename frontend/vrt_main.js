@@ -537,6 +537,23 @@ const apiGetConfig = async name => {
 }
 
 /**
+ * Проверка, есть ли конфиг проекта
+ *
+ * Спрашивается на каждой странице проекта, поэтому ответ кэшируется
+ * локально — см. CONFIG_STATUS_TTL
+ *
+ * @param name
+ * @returns {Promise<any>}
+ */
+const apiGetConfigStatus = async name => {
+	const data = await apiRequest(`/site/${name}/status`);
+
+	showConsole(data.status === 'error' ? (data.message || 'Ошибка проверки конфига') : `Конфиг ${name} ${data.exists ? 'есть' : 'не создан'}`, 'Проверка конфига');
+
+	return data;
+}
+
+/**
  * Сохранение конфига проекта: перезаписывает существующий, создаёт
  * отсутствующий
  *
@@ -640,6 +657,12 @@ const apiApproveChanges = async (name, issueId) => {
 const apiDeleteProject = async name => {
 	const data = await apiRequest(`/site/${name}`, { method: 'DELETE' });
 
+	// Конфига больше нет — кнопка должна вернуться к «Создать проект»,
+	// иначе следующий клик упрётся в 404
+	if (data && data.status !== 'error') {
+		setConfigStatus(name, false);
+	}
+
 	showConsole(data, 'Удаление проекта');
 }
 
@@ -712,6 +735,136 @@ const getProjectName = () => {
 	return null;
 }
 
+/* Статус конфига проекта: кэшируется в localStorage, чтобы не спрашивать
+ * сервер на каждой странице проекта.
+ *
+ * Ключ включает API_HOST: у разработчика и на сервере это разные адреса,
+ * и сведения о проекте с разных сервисов смешивать нельзя. */
+const CONFIG_CACHE_PREFIX = 'vrt.configStatus.';
+const CONFIG_STATUS_TTL = 5 * 60 * 1000;
+
+const configCacheKey = name => `${CONFIG_CACHE_PREFIX}${API_HOST}/${name}`;
+
+/**
+ * Чтение кэша статуса конфига.
+ *
+ * Съедаем все исключения: в приватном режиме и при отключённом хранилище
+ * localStorage бросает, а страница с кнопками — нет. Отсутствие кэша
+ * просто означает поход на сервер.
+ *
+ * @param {string} name
+ * @returns {{exists:boolean, checkedAt:number, updatedAt:string|null}|null}
+ */
+const readConfigStatus = name => {
+	try {
+		const raw = localStorage.getItem(configCacheKey(name));
+
+		if (!raw) {
+			return null;
+		}
+
+		const entry = JSON.parse(raw);
+
+		// Запись могла остаться от прошлой версии скрипта или быть
+		// испорчена — такой кэш хуже отсутствия кэша
+		if (typeof entry?.checkedAt !== 'number') {
+			return null;
+		}
+
+		return entry;
+	} catch {
+		return null;
+	}
+};
+
+/**
+ * Запись статуса конфига в кэш.
+ *
+ * @param {string} name
+ * @param {boolean} exists
+ * @returns {void}
+ */
+const writeConfigStatus = (name, exists) => {
+	try {
+		localStorage.setItem(configCacheKey(name), JSON.stringify({
+			exists: Boolean(exists),
+			checkedAt: Date.now(),
+		}));
+	} catch {
+		// хранилище недоступно — работаем без кэша
+	}
+};
+
+/**
+ * Актуальный статус конфига проекта: из кэша, если он свежий, иначе с
+ * сервера. Ответ сервера кэшируется.
+ *
+ * Кэш намеренно протухает: конфиг могут создать или удалить из другого
+ * браузера или через curl, и без срока жизни кнопка показывала бы
+ * устаревшее состояние вечно.
+ *
+ * @param {string} name
+ * @returns {Promise<boolean>} есть ли конфиг
+ */
+const resolveConfigStatus = async name => {
+	const cached = readConfigStatus(name);
+
+	if (cached && Date.now() - cached.checkedAt < CONFIG_STATUS_TTL) {
+		return cached.exists;
+	}
+
+	const data = await apiGetConfigStatus(name);
+
+	// Ответ с ошибкой не кэшируем: иначе обрыв связи на пять минут
+	// закрепил бы неверное состояние. Показываем «Настроить проект» —
+	// эта кнопка безопасна: PUT создаёт проект, если его нет
+	if (!data || data.status === 'error') {
+		return true;
+	}
+
+	writeConfigStatus(name, data.exists);
+
+	return Boolean(data.exists);
+};
+
+/* Кнопка проекта: подпись и обработчик зависят от того, есть ли конфиг на
+ * сервере. Держим их здесь, потому что состояние меняется без перезагрузки
+ * страницы — после сохранения конфига из формы */
+const projectBtn = { el: null, handler: null };
+
+/**
+ * Перевести кнопку проекта в состояние «конфиг есть» или «конфига нет».
+ *
+ * Кэш здесь не трогаем: вызывающий и так знает, откуда взялось
+ * значение — из свежего ответа сервера или из локального действия.
+ *
+ * @param {boolean} exists
+ * @returns {void}
+ */
+const updateProjectBtn = exists => {
+	if (!projectBtn.el) {
+		return;
+	}
+
+	projectBtn.handler = exists ? setupProject : addProject;
+	projectBtn.el.textContent = exists ? 'Настроить проект' : 'Создать проект';
+};
+
+/**
+ * Сообщить, что конфиг на сервере есть (или его нет), и обновить кэш.
+ *
+ * Здесь значение достоверное — его знает локальное действие: конфиг только
+ * что создан, сохранён или удалён.
+ *
+ * @param {string} name
+ * @param {boolean} exists
+ * @returns {void}
+ */
+const setConfigStatus = (name, exists) => {
+	writeConfigStatus(name, exists);
+	updateProjectBtn(exists);
+};
+
 /**
  * ID задачи Redmine из адреса страницы.
  *
@@ -746,6 +899,9 @@ const addProject = event => {
 /**
  * Настройка проекта: читает текущий конфиг и открывает форму с ним
  *
+ * Конфиг мог исчезнуть после того, как кэш признал его существующим:
+ * тогда возвращаем кнопку к «Создать проект» и обновляем кэш.
+ *
  * @param {Event} event
  * @returns {Promise<void>}
  */
@@ -763,6 +919,7 @@ const setupProject = async event => {
 
 		// Проекта ещё нет — править нечего, его создаст форма
 		if (!data || data.status === 'error') {
+			setConfigStatus(name, false);
 			alert(data?.message || `Конфиг проекта ${name} прочитать не удалось`);
 			return;
 		}
@@ -1499,6 +1656,10 @@ const openConfigForm = (name, config) => {
 			return;
 		}
 
+		// Конфиг теперь есть на сервере — кнопка переключается сама,
+		// кэш обновляется, чтобы не ходить за тем же ответом
+		setConfigStatus(name, true);
+
 		close();
 	});
 
@@ -1549,13 +1710,30 @@ const init = () => {
 		return;
 	}
 
-	addBtn('Создать проект', addProject);
-	addBtn('Настроить проект', setupProject);
-	addBtn('Создать референс', createReference);
+	// Кнопка проекта одна: пока конфига нет — «Создать проект», как только
+	// он появился — «Настроить проект». Пока ответ не пришёл, она серая
+	// с индикатором: иначе на экране мелькнула бы неверная подпись
+	const name = getProjectName();
 
+	projectBtn.handler = addProject;
+	projectBtn.el = addBtn('Загрузка…', event => projectBtn.handler?.(event));
+	setLoading(projectBtn.el);
+
+	addBtn('Создать референс', createReference);
 	addBtn('Проверить визуально', startTest, 'green');
 
 	// addBtn('Удалить проект', deleteProject);
+
+	if (!name) {
+		clearLoading(projectBtn.el);
+		projectBtn.el.textContent = 'Создать проект';
+		return;
+	}
+
+	resolveConfigStatus(name).then(exists => {
+		clearLoading(projectBtn.el);
+		updateProjectBtn(exists);
+	});
 }
 
 init();

@@ -490,6 +490,31 @@ app.get("/site/:name", validateName, requireConfig, async (req, res) => {
 	}
 });
 
+/* Статус конфига проекта — лёгкий ответ «существует ли конфиг».
+ *
+ * Отдельный маршрут, а не переиспользование GET /site/:name: статус
+ * спрашивается на каждой странице проекта (с кэшем на стороне
+ * браузера), и качать ради него весь конфиг — лишние килобайты.
+ * Существование здесь не ошибка, поэтому `exists: false` отдаётся
+ * с `200`, а не с `404` как у остальных маршрутов */
+app.get("/site/:name/status", validateName, async (req, res) => {
+	const name = req.params.name;
+
+	try {
+		// stat бросает исключение, если файла нет, — так и проверяем
+		const stat = await fs.stat(sitePath(name)).catch(() => null);
+
+		res.json({
+			status: true,
+			exists: Boolean(stat),
+			updatedAt: stat ? stat.mtime.toISOString() : null
+		});
+	} catch (e) {
+		console.error(`Ошибка проверки конфига ${name}:`, e.message);
+		res.status(500).json({ status: "error", message: `Не удалось проверить конфиг: ${e.message}` });
+	}
+});
+
 /* Сохранение конфига: перезаписывает существующий, создаёт отсутствующий */
 app.put("/site/:name", validateName, async (req, res) => {
 	const name = req.params.name;

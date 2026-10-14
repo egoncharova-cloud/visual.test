@@ -35,6 +35,11 @@ Content-Type: application/json
 }
 
 ###
+# @name Проверить, есть ли конфиг
+# exists: false отдаётся с 200 — отсутствие конфига не ошибка.
+GET {{baseUrl}}/site/{{site_id}}/status
+
+###
 # @name Прочитать конфиг
 GET {{baseUrl}}/site/{{site_id}}
 
