@@ -504,9 +504,16 @@ app.get("/site/:name/status", validateName, async (req, res) => {
 		// stat бросает исключение, если файла нет, — так и проверяем
 		const stat = await fs.stat(sitePath(name)).catch(() => null);
 
+		// Референс считаем существующим, если директория results/<name>/ref
+		// есть и не пустая: пустой ref быть не должно, но проверяем на всякий случай
+		const refDir = path.join(RESULTS_DIR, name, "ref");
+		const refEntries = await fs.readdir(refDir).catch(() => []);
+		const referenceExists = refEntries.length > 0;
+
 		res.json({
 			status: true,
 			exists: Boolean(stat),
+			referenceExists,
 			updatedAt: stat ? stat.mtime.toISOString() : null
 		});
 	} catch (e) {
