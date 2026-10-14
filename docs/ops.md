@@ -12,12 +12,12 @@ docker compose up -d --build
 |---|---|---|---|
 | `proxy` | 443 | `443` | `curl -I https://autotests.altera-test.ru/` |
 | `api` | 5555 | `127.0.0.1:5555` | `curl http://127.0.0.1:5555/` |
-| `frontend` | 80 | `127.0.0.1:15555` | `curl http://127.0.0.1:15555/mbo_main.js` |
+| `frontend` | 80 | `127.0.0.1:15555` | `curl http://127.0.0.1:15555/vrt_main.js` |
 | `docs` | 80 | `127.0.0.1:5050` | `curl -u <user>:<pass> http://127.0.0.1:5050/` |
 
 Наружу открыт только `443`. Три остальных порта слушают `127.0.0.1` — это
 осознанно: прямой доступ к API по `http://` снаружи означал бы смешанный
-контент на странице MBO и неавторизованный доступ к отчётам.
+контент на странице Redmine и неавторизованный доступ к отчётам.
 
 ⚠ Запускать `node service.js` на хосте нельзя. Пути в коде абсолютные и завязаны
 на `/storage`, и без compose-mount'а `/storage` не существует. Локальный
@@ -56,7 +56,7 @@ docker compose up -d --build
 | `REDMINE_IP` | — | api | IP Redmine для подключения, когда имя из `REDMINE_URL` из контейнера не резолвится. Пусто — подключение по имени |
 | `REDMINE_TLS_INSECURE` | `false` | api | `true`/`1`/`yes` — не проверять сертификат Redmine. Нужно для прокси с самоподписанным сертификатом, **ослабляет защиту соединения** |
 | `FRONTEND_PORT` | `15555` | frontend | Порт контейнера фронтенда на `127.0.0.1`, для отладки |
-| `MBO_VERSION` | `0.0.1` | frontend | Версия, подставляется в `mbo_main.js` |
+| `VRT_VERSION` | `0.0.1` | frontend | Версия, подставляется в `vrt_main.js` |
 | `DOCS_PORT` | `5050` | docs | Порт контейнера документации на `127.0.0.1` (внутри nginx всегда 80) |
 | `DOCS_USER` | — | docs | Логин для документации. Обязателен |
 | `DOCS_PASSWORD` | — | docs | Пароль для документации. Обязателен |
@@ -79,7 +79,7 @@ REDMINE_IP=188.124.39.141
 REDMINE_TLS_INSECURE=false
 
 FRONTEND_PORT=15555
-MBO_VERSION=0.0.1
+VRT_VERSION=0.0.1
 
 DOCS_PORT=5050
 DOCS_USER=docs
@@ -122,7 +122,7 @@ docker compose logs -f api | grep 'Комментарий в задачу'
 
 ### Почему подключение идёт по IP, а имя остаётся в Host
 
-Из контейнера `api` имя `seo3.altera` может не резолвиться — доступ к MBO идёт
+Из контейнера `api` имя `seo3.altera` может не резолвиться — доступ к Redmine идёт
 только по внутреннему маршруту. Тогда в `REDMINE_IP` прописывается IP
 (`188.124.39.141`), а `REDMINE_URL` остаётся с именем.
 
@@ -230,7 +230,7 @@ docker compose restart docs
 
 ### CORS
 
-`CORS_ORIGIN` — это домен MBO/Redmine, **откуда грузится скрипт**, а не адрес
+`CORS_ORIGIN` — это домен Redmine, **откуда грузится скрипт**, а не адрес
 API. Это частая путаница, поэтому стоит запомнить:
 
 ```text
@@ -278,10 +278,20 @@ curl -u docs:change_me_strong https://autotests.altera-test.ru/docs/
 
 | Путь | Сервис | Что происходит с URL |
 |---|---|---|
-| `/mbo_main.js` | `frontend:80` | как есть |
+| `/vrt_main.js` | `frontend:80` | как есть |
+| `/mbo_main.js` | — | 302 на `/vrt_main.js` (временный, см. ниже) |
 | `/docs` | — | 302 на `/docs/` |
 | `/docs/*` | `docs:80` | префикс `/docs` срезается: `/docs/api.md` → `/api.md` |
 | всё остальное | `api:5555` | как есть: `/`, `/site/*`, `/results/*` |
+
+### Старый путь `/mbo_main.js`
+
+Скрипт раньше назывался `mbo_main.js`, теперь — `vrt_main.js`. Старый адрес
+в `Caddyfile` оставлен как `redir … 302` на новый — только на время, пока
+HTML страницы проекта в Redmine не переведён на `https://<DOMAIN>/vrt_main.js`.
+Как страница обновлена, редирект и его комментарий в `Caddyfile` убирают, и
+затем `docker compose restart proxy`. Без этой правки старый путь будет
+работать вечно.
 
 Срез префикса сделан директивой `handle_path` в `Caddyfile`: благодаря ему
 nginx документации отдаёт свой корень и не нужно ни перекладывать файлы, ни
@@ -303,7 +313,7 @@ git pull
 
 | Что изменилось | Действие | Почему |
 |---|---|---|
-| `frontend/mbo_main.js` | ничего, только Ctrl+F5 в браузере | файл примонтирован в контейнер, entrypoint сам перегенерирует отдаваемую копию |
+| `frontend/vrt_main.js` | ничего, только Ctrl+F5 в браузере | файл примонтирован в контейнер, entrypoint сам перегенерирует отдаваемую копию |
 | `docs/*.md` | ничего | документация тоже на bind mount |
 | `docs/index.html` | ничего | то же |
 | `backend/api/service.js` | `docker compose up -d --build api` | код лежит в образе, без пересборки контейнер продолжит старый |
@@ -322,7 +332,7 @@ git pull
 | Переменная | После правки |
 |---|---|
 | `DOCS_PASSWORD` | `docker compose restart docs` |
-| `MBO_VERSION` | `docker compose up -d frontend` |
+| `VRT_VERSION` | `docker compose up -d frontend` |
 | `DOMAIN` | `docker compose up -d frontend` и `docker compose up -d api` (домен нужен API для ссылок на отчёт в комментариях) |
 | `SEO3_TOKEN`, `REDMINE_URL`, `REDMINE_IP`, `REDMINE_TLS_INSECURE`, `CORS_ORIGIN` | `docker compose up -d api` |
 | `PORT`, `FRONTEND_PORT`, `DOCS_PORT`, `STORAGE_HOST_DIR` | `docker compose up -d` |
@@ -348,12 +358,12 @@ docker compose logs api --tail 5      # время старта должно и�
 
 ```bash
 # что лежит на диске (исходник)
-head -9 frontend/mbo_main.js
+head -9 frontend/vrt_main.js
 # что реально отдаётся контейнером (с подставленными значениями)
-curl -s http://127.0.0.1:15555/mbo_main.js | head -9
+curl -s http://127.0.0.1:15555/vrt_main.js | head -9
 ```
 
-В отдаваемой версии вместо `${MBO_API_HOST}` должен стоять реальный адрес
+В отдаваемой версии вместо `${VRT_API_HOST}` должен стоять реальный адрес
 `https://<домен>`. Если в выводе остался `${...}` — контейнер не перегенерировал
 файл, перезапустите его: `docker compose restart frontend`.
 
@@ -379,7 +389,7 @@ docker compose up -d --build
 # только API, без остального
 docker compose up -d api
 
-# пересоздать фронтенд после смены DOMAIN или MBO_VERSION в .env
+# пересоздать фронтенд после смены DOMAIN или VRT_VERSION в .env
 docker compose up -d frontend
 
 # проверить, что Caddyfile валиден, не трогая работающий прокси
@@ -397,7 +407,7 @@ docker compose stop
 
 ```bash
 curl https://autotests.altera-test.ru/                             # {"status":"im ok"}
-curl -I https://autotests.altera-test.ru/mbo_main.js               # 200, application/javascript
+curl -I https://autotests.altera-test.ru/vrt_main.js               # 200, application/javascript
 curl -I https://autotests.altera-test.ru/docs/                     # 401
 curl -u docs:pass https://autotests.altera-test.ru/docs/            # 200 + HTML документации
 curl -i -H "Origin: https://seo3.altera" https://autotests.altera-test.ru/ | grep -i access-control
@@ -405,8 +415,8 @@ docker compose config                                             # сервис
 docker compose ps                                                 # все Up
 ```
 
-Отдельно про скрипт: `curl https://autotests.altera-test.ru/mbo_main.js | head -9`
-должен показать `const API_HOST = 'https://<домен>'`, а не `${MBO_API_HOST}`.
+Отдельно про скрипт: `curl https://autotests.altera-test.ru/vrt_main.js | head -9`
+должен показать `const API_HOST = 'https://<домен>'`, а не `${VRT_API_HOST}`.
 `${...}` в выводе означает, что контейнер отдаёт неподставленную копию.
 
 ## Troubleshooting
@@ -446,10 +456,10 @@ ss -tlnp | grep :443
 уже работает API из предыдущего compose-проекта. Снести его:
 
 ```bash
-docker compose -p mbobackstopjs down
+docker compose -p vrtbackstopjs down
 ```
 
-Имя проекта зафиксировано в `docker-compose.yml` (`name: mbobackstopjs`), чтобы
+Имя проекта зафиксировано в `docker-compose.yml` (`name: vrtbackstopjs`), чтобы
 при переезде каталога compose контейнеры не получили новые имена, а старые
 остались висеть.
 
@@ -469,19 +479,19 @@ docsify запрашивает markdown от корня домена, где ж�
 ### В браузере кнопки не работают, `Cannot read properties of undefined`
 
 Скрипт не применился: на странице нет ссылки `#main-menu .issues.selected`,
-значит, это не страница проекта. Разбор — в [Фронтенде MBO](/frontend.md).
+значит, это не страница проекта. Разбор — в [Фронтенде VRT](/frontend.md).
 
 ### `Mixed Content ... requested an insecure resource`
 
 В `DOMAIN` в `.env` попалось `http://`, `https://` или адрес с портом —
-`MBO_API_HOST` собирается из него как `https://${DOMAIN}` и получается
+`VRT_API_HOST` собирается из него как `https://${DOMAIN}` и получается
 `https://https://…`. В `DOMAIN` пишется **только домен**. После правки:
 
 ```bash
 docker compose up -d frontend
 ```
 
-Проверить, что реально отдаётся: `curl https://autotests.altera-test.ru/mbo_main.js | head -4`.
+Проверить, что реально отдаётся: `curl https://autotests.altera-test.ru/vrt_main.js | head -4`.
 
 ### В логах браузера `API вернул не-JSON ответ (HTTP 404)`
 

@@ -4,7 +4,7 @@
 
 # Имя проекта зафиксировано: иначе оно выводилось бы из имени каталога и
 # при переезде контейнеры получили бы другие имена, а старые остались бы висеть.
-name: mbobackstopjs
+name: vrtbackstopjs
 
 services:
   proxy:
@@ -55,18 +55,18 @@ services:
     # он монтируется отдельно, поэтому правки видны без пересборки
     build:
       context: ./frontend/docker
-    # Скрипт монтируется из репозитория: правки в mbo_main.js попадают
+    # Скрипт монтируется из репозитория: правки в vrt_main.js попадают
     # в контейнер сразу, пересборка и рестарт не нужны
     volumes:
       - ./frontend:/usr/share/nginx/html:ro
-    # Подставляются в mbo_main.js через envsubst при старте контейнера и при
+    # Подставляются в vrt_main.js через envsubst при старте контейнера и при
     # каждой правке файла. Хост берётся из DOMAIN — вводится один раз. Скрипт
-    # ходит в API по https, иначе браузер заблокирует запрос со страницы MBO.
+    # ходит в API по https, иначе браузер заблокирует запрос со страницы Redmine.
     environment:
-      MBO_API_HOST: "https://${DOMAIN}"
-      MBO_VERSION: "${MBO_VERSION:-0.0.1}"
+      VRT_API_HOST: "https://${DOMAIN}"
+      VRT_VERSION: "${VRT_VERSION:-0.0.1}"
     ports:
-      # Отладка: http://127.0.0.1:15555/mbo_main.js
+      # Отладка: http://127.0.0.1:15555/vrt_main.js
       - "127.0.0.1:${FRONTEND_PORT:-15555}:80"
     restart: unless-stopped
 

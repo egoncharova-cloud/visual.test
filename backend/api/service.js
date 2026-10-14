@@ -24,7 +24,7 @@ const ISSUE_ID_RE = /^\d{1,10}$/;
 const REDMINE_URL = (process.env.REDMINE_URL || "https://seo3.altera").replace(/\/+$/, "");
 const REDMINE_TOKEN = process.env.SEO3_TOKEN || "";
 
-/* Из контейнера api имя Redmine может не резолвиться — доступ к MBO идёт
+/* Из контейнера api имя Redmine может не резолвиться — доступ к Redmine идёт
  * только по внутреннему маршруту. Тогда соединение идёт напрямую на IP из
  * REDMINE_IP, а имя остаётся только в SNI и заголовке Host: без них сервер
  * не узнает, к какому сайту обращение, и отдаст чужой сертификат, который
@@ -46,7 +46,7 @@ const REDMINE_TLS_INSECURE = /^(1|true|yes)$/i.test(process.env.REDMINE_TLS_INSE
 /* Публичный адрес сервиса для ссылок в комментариях. Отчёт наружу отдаётся по
  * относительному пути (его же возвращает /test), а в задаче нужна ссылка,
  * по которой можно перейти, поэтому собираем абсолютный адрес из DOMAIN —
- * ровно так же, как это делает MBO_API_HOST во фронтенде */
+ * ровно так же, как это делает VRT_API_HOST во фронтенде */
 const PUBLIC_URL = (process.env.DOMAIN ? `https://${process.env.DOMAIN}` : "").replace(/\/+$/, "");
 
 // CORS

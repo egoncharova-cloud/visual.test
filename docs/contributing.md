@@ -104,7 +104,7 @@ Docsify — это markdown плюс расширения. Работает вс
 | API, коды ошибок, поля ответа | `backend/api/service.js` |
 | Шаблон `backstop.json`, разбор полей | `backend/api/service.js` (создание проекта) |
 | Хранилище, архивы отчётов | `backend/api/service.js` + каталог `backend/storage/` |
-| Фронтенд, `API_HOST`, кнопки | `frontend/mbo_main.js` + `frontend/docker/` |
+| Фронтенд, `API_HOST`, кнопки | `frontend/vrt_main.js` + `frontend/docker/` |
 | Переменные окружения, порты | `.env.example`, `docker-compose.yml` |
 | Адреса, маршрутизация, сертификат | `Caddyfile`, `docker-compose.yml` |
 | Документация, авторизация | `docs/docker/` |
@@ -124,13 +124,13 @@ Docsify — это markdown плюс расширения. Работает вс
 | `docs/docker/default.conf` | `docker compose up -d --build docs` |
 | `docs/docker/Dockerfile`, `entrypoint.sh` | `docker compose up -d --build docs` |
 | `backend/api/service.js` | `docker compose up -d --build api` |
-| `frontend/mbo_main.js` | Ничего. Контейнер подхватит сам, Ctrl+F5 в браузере |
+| `frontend/vrt_main.js` | Ничего. Контейнер подхватит сам, Ctrl+F5 в браузере |
 | `frontend/docker/*` | `docker compose up -d --build frontend` |
 | `backend/Dockerfile` | `docker compose up -d --build api` |
 | `Caddyfile` | `docker compose restart proxy` |
 | `docker-compose.yml` | `docker compose up -d` |
 | `DOMAIN` в `.env` | `docker compose up -d proxy frontend` |
-| `MBO_VERSION` в `.env` | `docker compose up -d frontend` |
+| `VRT_VERSION` в `.env` | `docker compose up -d frontend` |
 | `DOCS_PASSWORD` в `.env` | `docker compose restart docs` |
 
 Каталог `docs/` смонтирован в контейнер, поэтому правки содержимого видны сразу.
@@ -148,4 +148,4 @@ bind-mount их не перекрывает и правка `index.html` ост�
 | Док грузит библиотеки из интернета | `index.html` ссылается на CDN вместо `vendor/…` |
 | `401` вместо документации | Не перезапущен контейнер после смены `DOCS_PASSWORD`, см. [ops.md](/ops.md) |
 | Страница открывается на `/docs/`, но markdown 404 | Потерялся `basePath: '/docs/'` в `docs/index.html` |
-| Вместо скрипта отдаётся HTML | `mbo_main.js` не перегенерирован: смотреть логи контейнера `frontend` |
+| Вместо скрипта отдаётся HTML | `vrt_main.js` не перегенерирован: смотреть логи контейнера `frontend` |

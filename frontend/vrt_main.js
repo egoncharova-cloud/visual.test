@@ -1,16 +1,16 @@
 // Значения подставляются из переменных окружения контейнера frontend (envsubst),
 // они заданы в .env в корне репозитория. При открытии файла напрямую с диска
-// остаются плейсхолдеры ${MBO_...} — это ожидаемо, в браузер попадает уже
+// остаются плейсхолдеры ${VRT_...} — это ожидаемо, в браузер попадает уже
 // подставленная версия.
-const VERSION = '${MBO_VERSION}'
-const API_HOST = '${MBO_API_HOST}'
+const VERSION = '${VRT_VERSION}'
+const API_HOST = '${VRT_API_HOST}'
 const WRAPPER_ID = 'vistest';
 
 console.log(`\x1b[44m\x1b[37m Визуальное тестирование запущено [ver. ${VERSION}] \x1b[0m`);
 
 
 /**
- * Стили кнопок и окна отчёта — в тон страницы MBO.
+ * Стили кнопок и окна отчёта — в тон страницы Redmine.
  *
  * Оформление снято с темы сайта (Redmine + тема gitmike): плоские кнопки с
  * белым текстом и скруглением 2px, синяя кнопка действия, серая второстепенная,
@@ -18,7 +18,7 @@ console.log(`\x1b[44m\x1b[37m Визуальное тестирование за
  * синие, рамки #c8ccd0.
  *
  * Стили добавляются один раз тегом <style> и ограничены селекторами #vistest и
- * .vrt-report, поэтому страницу MBO не затрагивают.
+ * .vrt-report, поэтому страницу Redmine не затрагивают.
  *
  * @returns {void}
  */
@@ -344,16 +344,16 @@ const apiDeleteProject = async name => {
  * @returns {HTMLButtonElement}
  */
 const addBtn = (name, callback, variant = '', className = '') => {
-	const mboDiv = document.getElementById(WRAPPER_ID);
+	const wrapper = document.getElementById(WRAPPER_ID);
 
 	const btn = document.createElement('button');
 	btn.textContent = name;
 	// Префикс vrt- обязателен: без него классvariant попал бы в стили
-	// самой страницы MBO — там .green и .orange тоже используются
+	// самой страницы Redmine — там .green и .orange тоже используются
 	btn.className = [variant && 'vrt-' + variant, className].filter(Boolean).join(' ');
 	btn.addEventListener('click', callback);
 
-	mboDiv.appendChild(btn);
+	wrapper.appendChild(btn);
 
 	return btn;
 }
@@ -462,7 +462,7 @@ const createReference = async (event) => {
 /**
  * Открыть окно с HTML-отчётом BackstopJS.
  *
- * Разметка и оформление повторяют карточку задачи на странице MBO: рамка,
+ * Разметка и оформление повторяют карточку задачи на странице Redmine: рамка,
  * голубевато-серая шапка с названием проекта и кнопками справа, iframe ниже.
  *
  * @param {string} name - код проекта в Redmine
@@ -621,17 +621,17 @@ const init = () => {
 
 	const actionsElem = document.querySelector('.attributes .actions');
 
-	let mboDiv = document.getElementById(WRAPPER_ID);
-	if (!mboDiv) {
-		mboDiv = document.createElement('div');
-		mboDiv.id = WRAPPER_ID;
-		actionsElem.insertAdjacentElement('afterend', mboDiv);
+	let wrapper = document.getElementById(WRAPPER_ID);
+	if (!wrapper) {
+		wrapper = document.createElement('div');
+		wrapper.id = WRAPPER_ID;
+		actionsElem.insertAdjacentElement('afterend', wrapper);
 
 		// Подпись блока, чтобы кнопки не висели без контекста
 		const caption = document.createElement('span');
 		caption.className = 'vrt-caption';
 		caption.textContent = 'Визуальное тестирование:';
-		mboDiv.appendChild(caption);
+		wrapper.appendChild(caption);
 	} else {
 		// Блок уже есть (повторный вызов init на той же странице) —
 		// второй набор кнопок пользователю не нужен

@@ -11,21 +11,21 @@
 | **Прокси** | HTTPS для `autotests.altera-test.ru`, сертификат Let's Encrypt, маршрутизация на остальные сервисы | `Caddyfile` |
 | **API** | Express-обёртка над BackstopJS: создание проектов, референсы, тесты, approve, раздача отчётов, комментарии в задачи Redmine | `backend/api/service.js` |
 | **Хранилище** | Конфиги проектов и результаты (bind mount в контейнер) | `backend/storage/` |
-| **Фронтенд MBO** | Скрипт для страницы проекта в Redmine: кнопки «Создать проект», «Создать референс», «Проверить визуально» | `frontend/mbo_main.js` |
+| **Фронтенд VRT** | Скрипт для страницы проекта в Redmine: кнопки «Создать проект», «Создать референс», «Проверить визуально» | `frontend/vrt_main.js` |
 | **Документация** | Эта дока, docsify на nginx + basic-auth | `docs/` |
 
 ## Архитектура
 
 ```
 ┌─────────────────────────┐
-│  Redmine / MBO (https)  │   https://seo3.altera — origin страницы
+│  Redmine (https)         │   https://seo3.altera — origin страницы
 └────────────┬────────────┘
-             │ https://autotests.altera-test.ru/mbo_main.js  (Mixed Content невозможен: https на https)
+             │ https://autotests.altera-test.ru/vrt_main.js  (Mixed Content невозможен: https на https)
              ▼
 ┌───────────────────────────────────────────────────────────┐
 │  proxy: Caddy, 443, сертификат Let's Encrypt               │
 │  ┌──────────────────────┐                                 │
-│  │ /mbo_main.js         │──▶ frontend:80 (nginx + envsubst) │
+│  │ /vrt_main.js         │──▶ frontend:80 (nginx + envsubst) │
 │  │ /docs/*  → /         │──▶ docs:80 (nginx + basic-auth)  │
 │  │ /  и /results/*      │──▶ api:5555 (Express + BackstopJS)│
 │  └──────────────────────┘                                 │
@@ -48,7 +48,7 @@
 
 | Путь | Что отдаётся | Порт контейнера |
 |---|---|---|
-| `/mbo_main.js` | Скрипт для Redmine | `frontend:80` |
+| `/vrt_main.js` | Скрипт для Redmine | `frontend:80` |
 | `/docs/` | Документация, вход по логину и паролю из `.env` | `docs:80` |
 | `/`, `/site/*`, `/results/*` | API VRT и статика отчётов | `api:5555` |
 
@@ -88,7 +88,7 @@ curl -I https://autotests.altera-test.ru/docs/  # 401
 ## Быстрый старт: добавить новый сайт
 
 ```text
-1. В MBO открыть проект → кнопка «Создать проект»
+1. В Redmine открыть проект → кнопка «Создать проект»
       → создаётся storage/sites/<код-проекта>/backstop.json
 
 2. Вписать в этот backstop.json реальные URL вместо www.site.ru
@@ -101,7 +101,7 @@ curl -I https://autotests.altera-test.ru/docs/  # 401
       → комментарий с итогами уходит в задачу Redmine,
         если открыта страница задачи (/issues/<id>)
 
-5. Отчёт открывается в iframe поверх страницы MBO.
+5. Отчёт открывается в iframe поверх страницы Redmine.
    Если изменения ожидаемы → «Принять изменения» (approve)
    и комментарий «Изменения приняты, референсы обновлены.» в задачу.
    Если регрессия → передать разработчикам, approve не нажимать.
@@ -114,6 +114,6 @@ curl -I https://autotests.altera-test.ru/docs/  # 401
 - [API](/api.md) — все маршруты, тела запросов и ответов, коды ошибок, примеры `curl` и `fetch`
 - [Конфиг проекта](/config.md) — `backstop.json`: все поля шаблона и типовые правки
 - [Хранилище и результаты](/storage.md) — что где лежит на диске, approve, архив отчётов
-- [Фронтенд MBO](/frontend.md) — скрипт, `API_HOST`, CORS, mixed content
+- [Фронтенд VRT](/frontend.md) — скрипт, `API_HOST`, CORS, mixed content
 - [Эксплуатация](/ops.md) — переменные окружения, запуск, домен и сертификат, troubleshooting
 - [Как дописывать документацию](/contributing.md) — куда писать, чтобы документация оставалась живой

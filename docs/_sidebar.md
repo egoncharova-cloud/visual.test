@@ -3,6 +3,6 @@
 - [API](/api.md)
 - [Конфиг проекта](/config.md)
 - [Хранилище и результаты](/storage.md)
-- [Фронтенд MBO](/frontend.md)
+- [Фронтенд VRT](/frontend.md)
 - [Эксплуатация](/ops.md)
 - [Как дописывать документацию](/contributing.md)

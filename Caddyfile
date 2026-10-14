@@ -4,8 +4,8 @@
 # environment), почта для аккаунта Let's Encrypt — из ACME_EMAIL. Значения
 # подставляет сам Caddy на старте, шаблонизатор конфига не нужен.
 #
-# Скрипт для MBO и API живут на одном origin по https — поэтому страница
-# MBO (открытая по https) не блокирует ни сам скрипт, ни его fetch-запросы
+# Скрипт для Redmine и API живут на одном origin по https — поэтому страница
+# Redmine (открытая по https) не блокирует ни сам скрипт, ни его fetch-запросы
 # как Mixed Content.
 {
 	email {$ACME_EMAIL}
@@ -18,10 +18,15 @@
 	@docs_root path /docs
 	redir @docs_root /docs/ 302
 
-	# Скрипт для MBO/Redmine
-	handle /mbo_main.js {
+	# Скрипт для Redmine
+	handle /vrt_main.js {
 		reverse_proxy frontend:80
 	}
+
+	# Старый путь скрипта: редирект на новый. Нужен только на время, пока
+	# страница проекта в Redmine не переведена на /vrt_main.js — уберите
+	# вместе с этой строкой, когда страница обновлена.
+	redir /mbo_main.js /vrt_main.js 302
 
 	# Документация: handle_path срезает префикс /docs, поэтому nginx отдаёт
 	# свой корень (/ → index.html, /index.md, /vendor/…)
