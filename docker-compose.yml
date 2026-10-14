@@ -65,6 +65,8 @@ services:
     environment:
       VRT_API_HOST: "https://${DOMAIN}"
       VRT_VERSION: "${VRT_VERSION:-0.0.1}"
+      # ID админов через запятую — подставляются в vrt_main.js через envsubst
+      VRT_ADMIN_IDS: "${VRT_ADMIN_IDS:-}"
     ports:
       # Отладка: http://127.0.0.1:15555/vrt_main.js
       - "127.0.0.1:${FRONTEND_PORT:-15555}:80"

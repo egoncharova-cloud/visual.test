@@ -85,6 +85,13 @@ const injectStyles = () => {
 			cursor: default;
 		}
 
+		/* Сообщение вместо кнопок — для не-админов без конфига или референса */
+		#vistest .vrt-message {
+			font-size: 12px;
+			line-height: 16px;
+			color: var(--vrt-text);
+		}
+
 		/* Цветовые варианты кнопок — как на сайте: синий (действие),
 		 * серый (второстепенное), зелёный (подтверждение), оранжевый (отчёт) */
 		#vistest button.vrt-grey { background: var(--vrt-grey); }
@@ -626,7 +633,7 @@ const apiGetConfig = async name => {
 const apiGetConfigStatus = async name => {
 	const data = await apiRequest(`/site/${name}/status`);
 
-	showConsole(data.status === 'error' ? (data.message || 'Ошибка проверки конфига') : `Конфиг ${name} ${data.exists ? 'есть' : 'не создан'}`, 'Проверка конфига');
+	showConsole(data.status === 'error' ? (data.message || 'Ошибка проверки конфига') : `Конфиг ${name} ${data.exists ? 'есть' : 'не создан'}, референс ${data.referenceExists ? 'есть' : 'не создан'}`, 'Проверка конфига');
 
 	return data;
 }
@@ -738,7 +745,7 @@ const apiDeleteProject = async name => {
 	// Конфига больше нет — кнопка должна вернуться к «Создать проект»,
 	// иначе следующий клик упрётся в 404
 	if (data && data.status !== 'error') {
-		setConfigStatus(name, false);
+		setConfigStatus(name, false, false);
 	}
 
 	showConsole(data, 'Удаление проекта');
@@ -824,14 +831,14 @@ const CONFIG_STATUS_TTL = 5 * 60 * 1000;
 const configCacheKey = name => `${CONFIG_CACHE_PREFIX}${API_HOST}/${name}`;
 
 /**
- * Чтение кэша статуса конфига.
+ * Чтение кэша статуса конфига и референса.
  *
  * Съедаем все исключения: в приватном режиме и при отключённом хранилище
  * localStorage бросает, а страница с кнопками — нет. Отсутствие кэша
  * просто означает поход на сервер.
  *
  * @param {string} name
- * @returns {{exists:boolean, checkedAt:number, updatedAt:string|null}|null}
+ * @returns {{configExists:boolean, referenceExists:boolean, checkedAt:number}|null}
  */
 const readConfigStatus = name => {
 	try {
@@ -856,16 +863,18 @@ const readConfigStatus = name => {
 };
 
 /**
- * Запись статуса конфига в кэш.
+ * Запись статуса конфига и референса в кэш.
  *
  * @param {string} name
- * @param {boolean} exists
+ * @param {boolean} configExists
+ * @param {boolean} referenceExists
  * @returns {void}
  */
-const writeConfigStatus = (name, exists) => {
+const writeConfigStatus = (name, configExists, referenceExists) => {
 	try {
 		localStorage.setItem(configCacheKey(name), JSON.stringify({
-			exists: Boolean(exists),
+			configExists: Boolean(configExists),
+			referenceExists: Boolean(referenceExists),
 			checkedAt: Date.now(),
 		}));
 	} catch {
@@ -874,21 +883,21 @@ const writeConfigStatus = (name, exists) => {
 };
 
 /**
- * Актуальный статус конфига проекта: из кэша, если он свежий, иначе с
- * сервера. Ответ сервера кэшируется.
+ * Актуальный статус конфига и референса проекта: из кэша, если он свежий,
+ * иначе с сервера. Ответ сервера кэшируется.
  *
  * Кэш намеренно протухает: конфиг могут создать или удалить из другого
  * браузера или через curl, и без срока жизни кнопка показывала бы
  * устаревшее состояние вечно.
  *
  * @param {string} name
- * @returns {Promise<boolean>} есть ли конфиг
+ * @returns {Promise<{configExists:boolean, referenceExists:boolean}>}
  */
 const resolveConfigStatus = async name => {
 	const cached = readConfigStatus(name);
 
 	if (cached && Date.now() - cached.checkedAt < CONFIG_STATUS_TTL) {
-		return cached.exists;
+		return { configExists: cached.configExists, referenceExists: cached.referenceExists };
 	}
 
 	const data = await apiGetConfigStatus(name);
@@ -897,50 +906,185 @@ const resolveConfigStatus = async name => {
 	// закрепил бы неверное состояние. Показываем «Настроить проект» —
 	// эта кнопка безопасна: PUT создаёт проект, если его нет
 	if (!data || data.status === 'error') {
-		return true;
+		return { configExists: true, referenceExists: true };
 	}
 
-	writeConfigStatus(name, data.exists);
+	writeConfigStatus(name, data.exists, data.referenceExists);
 
-	return Boolean(data.exists);
+	return { configExists: Boolean(data.exists), referenceExists: Boolean(data.referenceExists) };
 };
 
-/* Кнопка проекта: подпись и обработчик зависят от того, есть ли конфиг на
- * сервере. Держим их здесь, потому что состояние меняется без перезагрузки
- * страницы — после сохранения конфига из формы */
-const projectBtn = { el: null, handler: null };
+/* ID пользователей Redmine, которым доступны все кнопки (создание и
+ * настройка проекта, создание референса). Приходят из .env (VRT_ADMIN_IDS,
+ * через запятую) и подставляются в скрипт через envsubst — правится на
+ * сервере без пересборки.
+ *
+ * ID пользователя определяется из блока #loggedas на странице Redmine:
+ * <a class="user active" href="/users/120">...</a> — число в href и есть ID */
+const ADMIN_IDS = '${VRT_ADMIN_IDS}'
+	.split(',')
+	.map(s => Number(s.trim()))
+	.filter(n => Number.isInteger(n) && n > 0);
+
+/* Отладочный переключатель роли: null — обычный режим (по ADMIN_IDS),
+ * true/false — принудительно админ/не-админ. Управляется из консоли
+ * функцией vrtIAmAdmin (см. ниже) */
+let adminOverride = null;
 
 /**
- * Перевести кнопку проекта в состояние «конфиг есть» или «конфига нет».
+ * ID текущего пользователя Redmine из блока #loggedas.
  *
- * Кэш здесь не трогаем: вызывающий и так знает, откуда взялось
- * значение — из свежего ответа сервера или из локального действия.
+ * Разметка: <div id="loggedas">...<a class="user active" href="/users/120">...</a></div>
+ * ID извлекается из href. Если пользователь не авторизован или блок не
+ * найден — null (кнопки не показываем).
  *
- * @param {boolean} exists
+ * @returns {number|null}
+ */
+const getCurrentUserId = () => {
+	const link = document.querySelector('#loggedas a.user');
+	if (!link) {
+		return null;
+	}
+
+	const match = link.getAttribute('href')?.match(/^\/users\/(\d+)$/);
+	return match ? Number(match[1]) : null;
+}
+
+/**
+ * Является ли текущий пользователь админом (ID есть в ADMIN_IDS).
+ *
+ * Учитывает отладочный переключатель adminOverride: если он задан
+ * (через vrtIAmAdmin из консоли), именно он определяет роль.
+ *
+ * @returns {boolean}
+ */
+const isAdmin = () => {
+	if (adminOverride !== null) {
+		return adminOverride;
+	}
+	const id = getCurrentUserId();
+	return id !== null && ADMIN_IDS.includes(id);
+}
+
+/**
+ * Отладочная функция для консоли браузера: включает или выключает режим
+ * админа для текущей страницы.
+ *
+ * vrtIAmAdmin(true)  — показать все кнопки (как админу)
+ * vrtIAmAdmin(false) — скрыть админские кнопки (как обычному пользователю)
+ *
+ * Работает только для админов (ID в ADMIN_IDS): не-админы не могут
+ * включить себе админские кнопки — функция просто ничего не делает.
+ *
+ * @param {boolean} enable
  * @returns {void}
  */
-const updateProjectBtn = exists => {
-	if (!projectBtn.el) {
+window.vrtIAmAdmin = enable => {
+	if (!isAdmin()) {
+		console.log('%c[vrt] vrtIAmAdmin: вызывающий не админ — роль не изменена', 'color: #c0392b');
 		return;
 	}
 
-	projectBtn.handler = exists ? setupProject : addProject;
-	projectBtn.el.textContent = exists ? 'Настроить проект' : 'Создать проект';
+	adminOverride = Boolean(enable);
+	console.log(`%c[vrt] Режим админа: ${adminOverride ? 'включён' : 'выключен'}`, 'color: #4a7fbb');
+	renderUI();
+}
+
+/* Состояние страницы: наличие конфига и референса, права пользователя.
+ * Заполняется при инициализации и обновляется после действий на странице */
+let configExists = false;
+let referenceExists = false;
+let isAdminUser = false;
+
+/* Ссылки на кнопки — нужны для удаления при перерисовке */
+const buttons = { project: null, reference: null, test: null, report: null };
+
+/**
+ * Удалить все кнопки блока.
+ *
+ * @returns {void}
+ */
+const clearButtons = () => {
+	Object.values(buttons).forEach(btn => btn?.remove());
+	buttons.project = null;
+	buttons.reference = null;
+	buttons.test = null;
+	buttons.report = null;
 };
 
 /**
- * Сообщить, что конфиг на сервере есть (или его нет), и обновить кэш.
+ * Показать сообщение вместо кнопок (для не-админов без конфига/референса).
  *
- * Здесь значение достоверное — его знает локальное действие: конфиг только
- * что создан, сохранён или удалён.
- *
- * @param {string} name
- * @param {boolean} exists
+ * @param {string} text
  * @returns {void}
  */
-const setConfigStatus = (name, exists) => {
-	writeConfigStatus(name, exists);
-	updateProjectBtn(exists);
+const showMessage = text => {
+	const el = document.createElement('span');
+	el.className = 'vrt-message';
+	el.textContent = text;
+	wrapper.appendChild(el);
+}
+
+/**
+ * Перерисовать блок кнопок в зависимости от прав пользователя и наличия
+ * конфига/референса.
+ *
+ * Логика:
+ * - Не-админ без конфига: «Визуальное тестирование не доступно, обратитесь
+ *   к руководителю для подключения».
+ * - Не-админ без референса: «Референсы ещё не созданы. Обратитесь
+ *   к руководителю.».
+ * - Админ без конфига: «Создать проект».
+ * - Админ с конфигом: «Настроить проект», «Создать референс», «Проверить
+ *   визуально» (если есть референс).
+ * - Не-админ с конфигом и референсом: «Проверить визуально» (+ «Открыть
+ *   отчёт» после теста).
+ *
+ * @returns {void}
+ */
+const renderUI = () => {
+	clearButtons();
+
+	if (!isAdmin() && !configExists) {
+		showMessage('Визуальное тестирование не доступно, обратитесь к руководителю для подключения');
+		return;
+	}
+	if (!isAdmin() && !referenceExists) {
+		showMessage('Референсы ещё не созданы. Обратитесь к руководителю.');
+		return;
+	}
+
+	if (!configExists) {
+		buttons.project = addBtn('Создать проект', addProject);
+		return;
+	}
+
+	buttons.project = addBtn('Настроить проект', setupProject);
+	if (isAdmin()) {
+		buttons.reference = addBtn('Создать референс', createReference);
+	}
+	if (referenceExists) {
+		buttons.test = addBtn('Проверить визуально', startTest, 'green');
+	}
+};
+
+/**
+ * Сообщить, что конфиг и/или референс на сервере есть (или их нет), обновить
+ * кэш и перерисовать кнопки.
+ *
+ * Здесь значения достоверные — их знает локальное действие: конфиг только
+ * что создан, сохранён или удалён, референс только что создан.
+ *
+ * @param {string} name
+ * @param {boolean} nextConfigExists
+ * @param {boolean} [nextReferenceExists=false]
+ * @returns {void}
+ */
+const setConfigStatus = (name, nextConfigExists, nextReferenceExists = false) => {
+	configExists = nextConfigExists;
+	referenceExists = nextReferenceExists;
+	writeConfigStatus(name, configExists, referenceExists);
+	renderUI();
 };
 
 /**
@@ -997,7 +1141,7 @@ const setupProject = async event => {
 
 		// Проекта ещё нет — править нечего, его создаст форма
 		if (!data || data.status === 'error') {
-			setConfigStatus(name, false);
+			setConfigStatus(name, false, false);
 			alert(data?.message || `Конфиг проекта ${name} прочитать не удалось`);
 			return;
 		}
@@ -1009,7 +1153,12 @@ const setupProject = async event => {
 }
 
 /**
- * Создаем референсы
+ * Создаем референсы.
+ *
+ * После успешного ответа сервера перерисовываем блок: пока референса не
+ * было, кнопки «Проверить визуально» не было (а у не-админов и весь блок
+ * был заменён сообщением), и она должна появиться сразу, без
+ * перезагрузки страницы.
  *
  * @returns {Promise<void>}
  */
@@ -1023,7 +1172,12 @@ const createReference = async (event) => {
 	setLoading(btn);
 
 	try {
-		await apiCreateReference(name);
+		const data = await apiCreateReference(name);
+
+		if (data && data.status !== 'error') {
+			referenceExists = true;
+			renderUI();
+		}
 	} finally {
 		clearLoading(btn);
 	}
@@ -1159,13 +1313,10 @@ const startTest = async (event) => {
 			return;
 		}
 
-		// Проверяем и удаляем существующую кнопку "Открыть отчет"
-		const existingBtn = document.querySelector('#' + WRAPPER_ID + ' button.open-report-btn');
-		if (existingBtn) {
-			existingBtn.remove();
-		}
+		// Удаляем кнопку от прошлого прогона, если она ещё на странице
+		buttons.report?.remove();
 
-		addBtn('Открыть отчёт', () => openReport(name, res, issueId), 'orange', 'open-report-btn');
+		buttons.report = addBtn('Открыть отчёт', () => openReport(name, res, issueId), 'orange', 'open-report-btn');
 	} finally {
 		clearLoading(btn);
 	}
@@ -1870,7 +2021,7 @@ const openConfigForm = (name, config) => {
 	renderViewports();
 }
 
-const init = () => {
+const init = async () => {
 	injectStyles();
 
 	const actionsElem = document.querySelector('.attributes .actions');
@@ -1888,34 +2039,28 @@ const init = () => {
 		wrapper.appendChild(caption);
 	} else {
 		// Блок уже есть (повторный вызов init на той же странице) —
-		// второй набор кнопок пользователю не нужен
+		// второй набор кнопок пользоватему не нужен
 		return;
 	}
 
-	// Кнопка проекта одна: пока конфига нет — «Создать проект», как только
-	// он появился — «Настроить проект». Пока ответ не пришёл, она серая
-	// с индикатором: иначе на экране мелькнула бы неверная подпись
+	isAdminUser = isAdmin();
+
 	const name = getProjectName();
 
-	projectBtn.handler = addProject;
-	projectBtn.el = addBtn('Загрузка…', event => projectBtn.handler?.(event));
-	setLoading(projectBtn.el);
-
-	addBtn('Создать референс', createReference);
-	addBtn('Проверить визуально', startTest, 'green');
-
-	// addBtn('Удалить проект', deleteProject);
-
+	// Страница без проекта: админу доступно создание, остальным нечего
+	// показывать — проекта нет, значит и настраивать нечего
 	if (!name) {
-		clearLoading(projectBtn.el);
-		projectBtn.el.textContent = 'Создать проект';
+		if (isAdminUser) {
+			buttons.project = addBtn('Создать проект', addProject);
+		}
 		return;
 	}
 
-	resolveConfigStatus(name).then(exists => {
-		clearLoading(projectBtn.el);
-		updateProjectBtn(exists);
-	});
+	const status = await resolveConfigStatus(name);
+	configExists = status.configExists;
+	referenceExists = status.referenceExists;
+
+	renderUI();
 }
 
 init();
