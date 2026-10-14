@@ -102,7 +102,8 @@ Docsify — это markdown плюс расширения. Работает вс
 | Раздел документации | Источник в коде |
 |---|---|
 | API, коды ошибок, поля ответа | `backend/api/service.js` |
-| Шаблон `backstop.json`, разбор полей | `backend/api/service.js` (создание проекта) |
+| Шаблон `backstop.json`, разбор полей | `backend/api/service.js` (`buildConfig`, `normalizeConfig`) |
+| Поля и правила формы конфига | `frontend/vrt_main.js` (`findConfigProblem`, `VIEWPORT_PRESETS`) |
 | Хранилище, архивы отчётов | `backend/api/service.js` + каталог `backend/storage/` |
 | Фронтенд, `API_HOST`, кнопки | `frontend/vrt_main.js` + `frontend/docker/` |
 | Переменные окружения, порты | `.env.example`, `docker-compose.yml` |

@@ -30,7 +30,7 @@ const injectStyles = () => {
 	const style = document.createElement('style');
 	style.id = 'vistest-styles';
 	style.textContent = `
-		#vistest, .vrt-report {
+		#vistest, .vrt-report, .vrt-form {
 			--vrt-blue: #4a7fbb;
 			--vrt-blue-dark: #3a6699;
 			--vrt-green: #5cb85c;
@@ -183,6 +183,277 @@ const injectStyles = () => {
 			width: 100%;
 			border: none;
 		}
+
+		/* Окно формы конфига повторяет оформление окна отчёта: тот же фон,
+		 * та же шапка и кнопки справа, отличается только тело — с полями
+		 * ввода вместо iframe */
+		.vrt-form {
+			position: fixed;
+			top: 0;
+			left: 0;
+			z-index: 9999;
+			display: flex;
+			align-items: center;
+			justify-content: center;
+			width: 100vw;
+			height: 100vh;
+			background: rgba(0, 0, 0, 0.65);
+		}
+
+		.vrt-form__box {
+			display: flex;
+			flex-direction: column;
+			width: 92vw;
+			max-width: 960px;
+			height: 88vh;
+			overflow: hidden;
+			background: #fff;
+			border: 1px solid var(--vrt-border);
+			border-radius: 3px;
+			box-shadow: 0 2px 12px rgba(0, 0, 0, 0.4);
+			font-family: inherit;
+		}
+
+		.vrt-form__head {
+			display: flex;
+			flex-shrink: 0;
+			align-items: center;
+			gap: 12px;
+			padding: 8px 12px;
+			background: var(--vrt-head-bg);
+			border-bottom: 1px solid var(--vrt-border);
+		}
+
+		.vrt-form__title {
+			font-size: 14px;
+			font-weight: bold;
+			color: var(--vrt-title);
+		}
+
+		.vrt-form__subtitle {
+			font-size: 12px;
+			color: var(--vrt-text);
+		}
+
+		.vrt-form__body {
+			flex: 1;
+			overflow-y: auto;
+			padding: 12px;
+		}
+
+		.vrt-form__section {
+			margin-bottom: 16px;
+		}
+
+		/* Заголовок сворачиваемой секции: тот же вид, что был у
+		 * заголовка, плюс своя стрелка — стандартный маркер браузера
+		 * здесь не совпадает с оформлением окна */
+		.vrt-form__summary {
+			display: flex;
+			align-items: center;
+			gap: 6px;
+			padding: 5px 8px;
+			font-size: 12px;
+			font-weight: bold;
+			color: var(--vrt-title);
+			background: var(--vrt-panel-bg);
+			border: 1px solid var(--vrt-border);
+			border-radius: 2px;
+			list-style: none;
+			cursor: pointer;
+			user-select: none;
+		}
+
+		.vrt-form__summary::-webkit-details-marker {
+			display: none;
+		}
+
+		.vrt-form__summary::marker {
+			content: '';
+		}
+
+		.vrt-form__summary::before {
+			content: '▸';
+			font-size: 11px;
+			line-height: 12px;
+		}
+
+		.vrt-form__section[open] > .vrt-form__summary::before {
+			content: '▾';
+		}
+
+		.vrt-form__summary:hover {
+			background: #eef3d8;
+		}
+
+		/* Подсказка внутри жирного заголовка — обычным начертанием */
+		.vrt-form__summary .vrt-form__note {
+			font-weight: normal;
+		}
+
+		/* Счётчик строк в заголовке: закрытый блок не выглядит пустым */
+		.vrt-form__count {
+			padding: 0 6px;
+			font-size: 11px;
+			font-weight: bold;
+			color: var(--vrt-title);
+			background: #fff;
+			border: 1px solid var(--vrt-border);
+			border-radius: 8px;
+		}
+
+		.vrt-form__inner {
+			padding-top: 6px;
+		}
+
+		.vrt-form__rows {
+			margin-bottom: 6px;
+		}
+
+		.vrt-form__row {
+			display: flex;
+			align-items: flex-end;
+			gap: 8px;
+			margin-bottom: 8px;
+			padding: 8px;
+			background: var(--vrt-panel-bg);
+			border: 1px solid var(--vrt-border);
+			border-radius: 2px;
+		}
+
+		.vrt-form__field {
+			display: flex;
+			flex: 1;
+			flex-direction: column;
+			gap: 2px;
+			min-width: 0;
+		}
+
+		.vrt-form__field--label { flex: 0 0 130px; }
+		.vrt-form__field--url { flex: 3 1 280px; }
+		.vrt-form__field--delay { flex: 0 0 90px; }
+
+		.vrt-form__field--select { flex: 0 0 170px; }
+		.vrt-form__field--width { flex: 0 0 80px; }
+
+		/* Селекторы скрытия занимают всю ширину строки: список длинный,
+		 * а ломать его на две колонки незачем */
+		.vrt-form__field--full { flex: 1 1 100%; }
+
+		.vrt-form__caption {
+			font-size: 11px;
+			line-height: 14px;
+			color: var(--vrt-text);
+		}
+
+		.vrt-form__input {
+			width: 100%;
+			min-width: 0;
+			box-sizing: border-box;
+			padding: 3px 6px;
+			font-family: inherit;
+			font-size: 12px;
+			line-height: 18px;
+			color: var(--vrt-text);
+			background: #fff;
+			border: 1px solid var(--vrt-border);
+			border-radius: 2px;
+		}
+
+		.vrt-form__input:focus {
+			outline: none;
+			border-color: var(--vrt-blue);
+		}
+
+		.vrt-form__textarea {
+			resize: vertical;
+		}
+
+		/* Кнопки-инструменты строки: перестановка и удаление */
+		.vrt-form__tool {
+			flex: 0 0 auto;
+			width: 24px;
+			height: 24px;
+			padding: 0;
+			font-size: 12px;
+			line-height: 24px;
+			color: var(--vrt-text);
+			background: #fff;
+			border: 1px solid var(--vrt-border);
+			border-radius: 2px;
+			cursor: pointer;
+		}
+
+		.vrt-form__tool:hover {
+			color: #fff;
+			background: var(--vrt-blue);
+			border-color: var(--vrt-blue);
+		}
+
+		.vrt-form__tool:disabled {
+			color: var(--vrt-grey);
+			background: #fff;
+			border-color: var(--vrt-border);
+			cursor: default;
+		}
+
+		.vrt-form__footer {
+			display: flex;
+			flex-shrink: 0;
+			align-items: center;
+			gap: 8px;
+			padding: 8px 12px;
+			background: var(--vrt-head-bg);
+			border-top: 1px solid var(--vrt-border);
+		}
+
+		.vrt-form__note {
+			font-size: 11px;
+			line-height: 14px;
+			color: var(--vrt-text);
+		}
+
+		.vrt-form__actions {
+			display: flex;
+			flex: 0 0 auto;
+			gap: 6px;
+			margin-left: auto;
+		}
+
+		.vrt-form__actions button {
+			padding: 4px 12px;
+			font-size: 12px;
+			line-height: 16px;
+			color: #fff;
+			border: none;
+			border-radius: 2px;
+			cursor: pointer;
+		}
+
+		.vrt-form__actions .vrt-blue { background: var(--vrt-blue); }
+		.vrt-form__actions .vrt-blue:hover { background: var(--vrt-blue-dark); }
+
+		.vrt-form__actions .vrt-grey { background: var(--vrt-grey); }
+		.vrt-form__actions .vrt-grey:hover { background: var(--vrt-grey-dark); }
+
+		.vrt-form__actions button:disabled {
+			background: var(--vrt-grey);
+			cursor: default;
+		}
+
+		/* Ошибка сохранения — на месте формы, а не во всплывающем окне:
+		 * причина в 400 это конкретное поле, и закрывать форму ради
+		 * сообщения незачем */
+		.vrt-form__error {
+			flex: 1;
+			font-size: 12px;
+			line-height: 16px;
+			color: #c0392b;
+		}
+
+		.vrt-form__error:empty {
+			display: none;
+		}
 	`;
 
 	document.head.appendChild(style);
@@ -233,15 +504,55 @@ const apiCheckStatus = async () => {
 }
 
 /**
- * Создание конфига
+ * Создание проекта с конфигом из формы
  *
  * @param name
- * @returns {Promise<void>}
+ * @param config
+ * @returns {Promise<any>}
  */
-const apiCreateProject = async name => {
-	const data = await apiRequest(`/site/${name}`, { method: 'POST' });
+const apiCreateProject = async (name, config) => {
+	const data = await apiRequest(`/site/${name}`, {
+		method: 'POST',
+		body: JSON.stringify(config),
+	});
 
-	showConsole(data.message, 'Создание конфига');
+	showConsole(data.message, 'Создание проекта');
+
+	return data;
+}
+
+/**
+ * Чтение конфига проекта — форма «Настроить проект» открывается с тем,
+ * что уже лежит на диске
+ *
+ * @param name
+ * @returns {Promise<any>}
+ */
+const apiGetConfig = async name => {
+	const data = await apiRequest(`/site/${name}`);
+
+	showConsole(data.status === 'error' ? (data.message || 'Ошибка чтения конфига') : `Конфиг ${name} загружен`, 'Чтение конфига');
+
+	return data;
+}
+
+/**
+ * Сохранение конфига проекта: перезаписывает существующий, создаёт
+ * отсутствующий
+ *
+ * @param name
+ * @param config
+ * @returns {Promise<any>}
+ */
+const apiSaveConfig = async (name, config) => {
+	const data = await apiRequest(`/site/${name}`, {
+		method: 'PUT',
+		body: JSON.stringify(config),
+	});
+
+	showConsole(data.status === 'error' ? (data.message || 'Ошибка сохранения конфига') : data.message, 'Сохранение конфига');
+
+	return data;
 }
 
 /**
@@ -418,11 +729,27 @@ const getIssueId = () => {
 }
 
 /**
- * Создание проекта
+ * Создание проекта: открывает форму с пустым конфигом
  *
+ * @param {Event} event
+ * @returns {void}
+ */
+const addProject = event => {
+	const name = getProjectName();
+	if (!name) {
+		return;
+	}
+
+	openConfigForm(name, null);
+}
+
+/**
+ * Настройка проекта: читает текущий конфиг и открывает форму с ним
+ *
+ * @param {Event} event
  * @returns {Promise<void>}
  */
-const addProject = async (event) => {
+const setupProject = async event => {
 	const name = getProjectName();
 	if (!name) {
 		return;
@@ -432,7 +759,15 @@ const addProject = async (event) => {
 	setLoading(btn);
 
 	try {
-		await apiCreateProject(name);
+		const data = await apiGetConfig(name);
+
+		// Проекта ещё нет — править нечего, его создаст форма
+		if (!data || data.status === 'error') {
+			alert(data?.message || `Конфиг проекта ${name} прочитать не удалось`);
+			return;
+		}
+
+		openConfigForm(name, data.config);
 	} finally {
 		clearLoading(btn);
 	}
@@ -616,6 +951,582 @@ const setReference = async (name, issueId) => {
 	return await apiApproveChanges(name, issueId);
 }
 
+/**
+ * Пресеты вьюпортов. Совпадают с набором в шаблоне конфига, поля в строке
+ * можно править руками — пресет только подставляет значения.
+ */
+const VIEWPORT_PRESETS = {
+	phone: { width: 375, height: 667 },
+	tablet: { width: 768, height: 1024 },
+	desktop: { width: 1920, height: 1080 },
+	wide: { width: 2560, height: 1440 },
+};
+
+/* Подписи сценариев и вьюпортов — обязательные и только латиницей:
+ BackstopJS подставляет label в имена файлов скриншотов и в пути отчёта.
+ Проверка повторяет серверную — здесь она нужна, чтобы показать причину
+ прямо в форме, не дожидаясь ответа API */
+const LABEL_RE = /^[A-Za-z0-9_-]{1,64}$/;
+const URL_RE = /^https?:\/\/\S+$/i;
+
+/* Границы полей формы — те же, что проверяет сервер */
+const MAX_DELAY = 120000;
+const MIN_DIMENSION = 100;
+const MAX_DIMENSION = 5000;
+const MAX_VIEWPORTS = 20;
+const MAX_SCENARIOS = 200;
+
+/**
+ * Пресет, совпадающий с размерами вьюпорта, — чтобы строка открылась
+ * с выбранным в списке значением, а не с «Свой…».
+ *
+ * @param {string} label
+ * @param {number|string} width
+ * @param {number|string} height
+ * @returns {string|undefined}
+ */
+const matchViewportPreset = (label, width, height) => Object.keys(VIEWPORT_PRESETS).find(key => {
+	const preset = VIEWPORT_PRESETS[key];
+	return preset.width === Number(width) && preset.height === Number(height) && key === label;
+});
+
+/**
+ * Список CSS-селекторов из многострочного поля: по строке на селектор,
+ * пустые строки выбрасываются.
+ *
+ * @param {string} text
+ * @returns {string[]}
+ */
+const parseSelectors = text => String(text || '')
+	.split('\n')
+	.map(line => line.trim())
+	.filter(Boolean);
+
+/**
+ * Подпись, которая уже встречалась в группе.
+ *
+ * Уникальность нужна не для красоты: BackstopJS называет снимки парой
+ * «подпись сценария + подпись вьюпорта», и две одинаковые подписи внутри
+ * группы дают два неразличимых сценария в отчёте. Между группами
+ * совпадение допустимо. Регистр не различаем — иначе «Main» и «main»
+ * выглядели бы по-разному, а в файлах попали бы в один регистр на
+ * некоторых системах.
+ *
+ * @param {Array<{label:string}>} items
+ * @returns {string|null} повторяющаяся подпись или null
+ */
+const findDuplicateLabel = items => {
+	const seen = new Set();
+
+	for (const item of items) {
+		const label = String(item.label || '').trim().toLowerCase();
+		if (!label) {
+			continue;
+		}
+		if (seen.has(label)) {
+			return item.label;
+		}
+		seen.add(label);
+	}
+
+	return null;
+};
+
+/**
+ * Проверка конфига перед отправкой.
+ *
+ * Возвращает первую найденную проблему вместе с разделом, где она
+ * лежит: вьюпорты по умолчанию свёрнуты, и без раздела ошибку из
+ * свёрнутого блока не найти.
+ *
+ * @param {object} config
+ * @returns {{message:string, section:'scenarios'|'viewports'}|null}
+ */
+const findConfigProblem = config => {
+	if (!config.scenarios?.length) {
+		return { message: 'Нужен хотя бы один сценарий', section: 'scenarios' };
+	}
+
+	if (!config.viewports?.length) {
+		return { message: 'Нужен хотя бы один вьюпорт', section: 'viewports' };
+	}
+
+	for (const [i, scenario] of config.scenarios.entries()) {
+		if (!LABEL_RE.test(scenario.label)) {
+			return { message: `Сценарий ${i + 1}: подпись обязательна, только латиница, цифры, дефис и подчёркивание`, section: 'scenarios' };
+		}
+		if (!URL_RE.test(scenario.url)) {
+			return { message: `Сценарий «${scenario.label}»: укажите адрес страницы с http:// или https://`, section: 'scenarios' };
+		}
+		const delay = Number(scenario.delay);
+		if (!Number.isFinite(delay) || delay < 0 || delay > MAX_DELAY) {
+			return { message: `Сценарий «${scenario.label}»: задержка — число от 0 до ${MAX_DELAY} мс`, section: 'scenarios' };
+		}
+	}
+
+	const repeatedScenario = findDuplicateLabel(config.scenarios);
+	if (repeatedScenario) {
+		return { message: `Подпись «${repeatedScenario}» уже есть среди сценариев — все подписи должны быть разными`, section: 'scenarios' };
+	}
+
+	for (const [i, viewport] of config.viewports.entries()) {
+		if (!LABEL_RE.test(viewport.label)) {
+			return { message: `Вьюпорт ${i + 1}: подпись обязательна, только латиница, цифры, дефис и подчёркивание`, section: 'viewports' };
+		}
+		for (const size of ['width', 'height']) {
+			const value = Number(viewport[size]);
+			if (!Number.isFinite(value) || value < MIN_DIMENSION || value > MAX_DIMENSION) {
+				return { message: `Вьюпорт «${viewport.label}»: ширина и высота — числа от ${MIN_DIMENSION} до ${MAX_DIMENSION}`, section: 'viewports' };
+			}
+		}
+	}
+
+	const repeatedViewport = findDuplicateLabel(config.viewports);
+	if (repeatedViewport) {
+		return { message: `Подпись «${repeatedViewport}» уже есть среди вьюпортов — все подписи должны быть разными`, section: 'viewports' };
+	}
+
+	return null;
+}
+
+/**
+ * Форма конфига проекта: сценарии и вьюпорты, всё остальное собирает
+ * сервер.
+ *
+ * Оформление повторяет окно отчёта — тот же оверлей, та же шапка с
+ * кнопками справа, отличается тело. Ошибка сохранения показывается
+ * строкой в подвале: закрывать форму ради сообщения незачем, а ответ
+ * 400 всегда указывает на конкретное поле.
+ *
+ * Порядок объявлений внутри функции важен: сначала собирается DOM и
+ * складывается в form, потом пишутся обработчики. Читать они могут
+ * только готовые элементы.
+ *
+ * @param {string} name - код проекта в Redmine
+ * @param {object|null} config - текущий конфиг, null при создании
+ * @returns {void}
+ */
+const openConfigForm = (name, config) => {
+	/* Состояние формы — тот же объект, который уедет в API */
+	const state = config ? structuredClone(config) : {
+		viewports: Object.keys(VIEWPORT_PRESETS)
+			.slice(0, 3)
+			.map(label => ({ label, ...VIEWPORT_PRESETS[label] })),
+		scenarios: [{ label: '', url: '', delay: 10000, hideSelectors: [] }],
+	};
+
+	/* --- Сборка окна --- */
+
+	const overlay = document.createElement('div');
+	overlay.className = 'vrt-form';
+
+	const box = document.createElement('div');
+	box.className = 'vrt-form__box';
+
+	const head = document.createElement('div');
+	head.className = 'vrt-form__head';
+
+	const title = document.createElement('span');
+	title.className = 'vrt-form__title';
+	title.textContent = config ? `Конфиг проекта ${name}` : `Новый проект ${name}`;
+
+	const subtitle = document.createElement('span');
+	subtitle.className = 'vrt-form__subtitle';
+	subtitle.textContent = config
+		? 'сценарии и вьюпорты загружены с сервера'
+		: 'подписи латиницей, без пробелов';
+
+	head.appendChild(title);
+	head.appendChild(subtitle);
+
+	const body = document.createElement('div');
+	body.className = 'vrt-form__body';
+
+	/* Кнопка-инструмент строки: перестановка и удаление */
+	const toolBtn = (text, title, disabled, onClick) => {
+		const btn = document.createElement('button');
+		btn.type = 'button';
+		btn.className = 'vrt-form__tool';
+		btn.textContent = text;
+		btn.title = title;
+		btn.disabled = disabled;
+		btn.addEventListener('click', onClick);
+		return btn;
+	}
+
+	/* Поле с подписью: подпись, элемент управления и модификатор класса */
+	const field = (caption, control, modifier) => {
+		const wrap = document.createElement('label');
+		wrap.className = `vrt-form__field${modifier ? ' ' + modifier : ''}`;
+
+		const label = document.createElement('span');
+		label.className = 'vrt-form__caption';
+		label.textContent = caption;
+
+		wrap.appendChild(label);
+		wrap.appendChild(control);
+
+		return wrap;
+	}
+
+	const input = (value, attrs = {}) => {
+		const el = document.createElement('input');
+		el.type = attrs.type || 'text';
+		el.value = value ?? '';
+
+		Object.entries(attrs)
+			.filter(([key]) => key !== 'type')
+			.forEach(([key, val]) => el.setAttribute(key, val));
+
+		return el;
+	}
+
+	/* Секция со сворачиваемым заголовком, счётчиком строк и кнопкой
+	 * добавления.
+	 *
+	 * Обе секции сделаны на <details>: у вьюпортов он закрыт по
+	 * умолчанию — их почти никогда не трогают, а места на форме они
+	 * занимают больше всего. В заголовке видно, сколько строк внутри,
+	 * поэтому закрытый блок не выглядит пустым. Кнопка «+» лежит в теле,
+	 * а не в summary: клик по вложенной кнопке иначе сворачивал бы
+	 * секцию вместо добавления строки */
+	const makeSection = ({ legend, hint, addTitle, onAdd, open = true }) => {
+		const section = document.createElement('details');
+		section.className = 'vrt-form__section';
+		section.open = open;
+
+		const summary = document.createElement('summary');
+		summary.className = 'vrt-form__summary';
+
+		const legendText = document.createElement('span');
+		legendText.textContent = legend;
+		summary.appendChild(legendText);
+
+		const counter = document.createElement('span');
+		counter.className = 'vrt-form__count';
+		summary.appendChild(counter);
+
+		if (hint) {
+			const hintText = document.createElement('span');
+			hintText.className = 'vrt-form__note';
+			hintText.textContent = hint;
+			summary.appendChild(document.createTextNode(' — '));
+			summary.appendChild(hintText);
+		}
+
+		const add = document.createElement('button');
+		add.type = 'button';
+		add.className = 'vrt-form__tool';
+		add.textContent = '+';
+		add.title = addTitle;
+		add.addEventListener('click', onAdd);
+
+		const rows = document.createElement('div');
+		rows.className = 'vrt-form__rows';
+
+		const inner = document.createElement('div');
+		inner.className = 'vrt-form__inner';
+		inner.appendChild(add);
+		inner.appendChild(rows);
+
+		section.appendChild(summary);
+		section.appendChild(inner);
+
+		return { section, rows, add, counter };
+	}
+
+	const error = document.createElement('span');
+	error.className = 'vrt-form__error';
+
+	const form = {
+		body,
+		error,
+		sections: {},
+		scenarios: null,
+		viewports: null,
+		addScenario: null,
+		addViewport: null,
+	};
+
+	const scenarios = makeSection({
+		legend: 'Сценарии',
+		hint: 'число проверок = сценарии × вьюпорты',
+		addTitle: 'Добавить сценарий',
+		onAdd: () => {
+			readState();
+			state.scenarios.push({ label: '', url: '', delay: 10000, hideSelectors: [] });
+			renderScenarios();
+		},
+	});
+
+	const viewports = makeSection({
+		legend: 'Вьюпорты',
+		addTitle: 'Добавить вьюпорт',
+		onAdd: () => {
+			readState();
+			state.viewports.push(nextViewport());
+			renderViewports();
+		},
+		open: false,
+	});
+
+	form.sections = { scenarios: scenarios.section, viewports: viewports.section };
+	form.scenarios = scenarios.rows;
+	form.viewports = viewports.rows;
+	form.addScenario = scenarios.add;
+	form.addViewport = viewports.add;
+
+	body.appendChild(scenarios.section);
+	body.appendChild(viewports.section);
+
+	/* --- Поведение --- */
+
+	/**
+	 * Чтение полей формы обратно в состояние.
+	 *
+	 * Поля — единственный источник правды: обработчики перестановки и
+	 * удаления строк сперва читают их, иначе несохранённый ввод
+	 * потерялся бы при перерисовке.
+	 *
+	 * @returns {object} state
+	 */
+	const readState = () => {
+		const readRow = (row, selector) => row.querySelector(selector)?.value ?? '';
+		// Тримим тут же, как сервер: иначе подпись с пробелом на конце
+		// прошла бы мимо проверки формы и вернула 400 с другим текстом
+		const trim = text => String(text).trim();
+
+		state.scenarios = [...form.body.querySelectorAll('.vrt-form__row--scenario')].map(row => ({
+			label: trim(readRow(row, '.vrt-form__field--label input')),
+			url: trim(readRow(row, '.vrt-form__field--url input')),
+			delay: readRow(row, '.vrt-form__field--delay input'),
+			hideSelectors: parseSelectors(readRow(row, '.vrt-form__field--full textarea')),
+		}));
+
+		state.viewports = [...form.body.querySelectorAll('.vrt-form__row--viewport')].map(row => ({
+			label: trim(readRow(row, '.vrt-form__field--label input')),
+			width: readRow(row, '.vrt-form__field--width input'),
+			height: readRow(row, '.vrt-form__field--height input'),
+		}));
+
+		return state;
+	}
+
+	/** Ошибка показывается строкой в подвале, а не во всплывающем окне */
+	const showError = text => {
+		form.error.textContent = text || '';
+	}
+
+	const close = () => {
+		overlay.remove();
+		document.removeEventListener('keydown', onKeyDown);
+	}
+
+	/** Следующий вьюпорт для кнопки «+» — первый свободный пресет */
+	const nextViewport = () => {
+		const taken = state.viewports.find(v => v.label === 'wide')
+			? Object.keys(VIEWPORT_PRESETS)
+			: Object.keys(VIEWPORT_PRESETS).filter(key => !state.viewports.some(v => v.label === key));
+
+		const label = taken[0];
+
+		// Все пресеты заняты — добавляем пустую строку под свой размер
+		return label ? { label, ...VIEWPORT_PRESETS[label] } : { label: '', width: 1280, height: 800 };
+	}
+
+	const renderScenarios = () => {
+		const rows = form.scenarios;
+		rows.textContent = '';
+
+		state.scenarios.forEach((scenario, index) => {
+			const row = document.createElement('div');
+			row.className = 'vrt-form__row vrt-form__row--scenario';
+
+			row.appendChild(field('Подпись (латиница)', input(scenario.label, { maxlength: 64, placeholder: 'main' }), 'vrt-form__field--label'));
+			row.appendChild(field('Адрес страницы', input(scenario.url, { placeholder: 'https://site.ru/' }), 'vrt-form__field--url'));
+			row.appendChild(field('Задержка, мс', input(scenario.delay, { type: 'number', min: 0, max: MAX_DELAY, step: 500 }), 'vrt-form__field--delay'));
+
+			const hide = document.createElement('textarea');
+			hide.className = 'vrt-form__input vrt-form__textarea';
+			hide.rows = 2;
+			hide.placeholder = '#cookie-banner';
+			hide.value = (scenario.hideSelectors || []).join('\n');
+			row.appendChild(field('Скрывать перед снимком — по строке на селектор', hide, 'vrt-form__field--full'));
+
+			// Порядок сценариев попадает в отчёт, поэтому перестановка
+			// нужна чаще, чем кажется
+			const move = shift => {
+				readState();
+
+				const target = index + shift;
+				if (target < 0 || target >= state.scenarios.length) {
+					return;
+				}
+
+				const [moved] = state.scenarios.splice(index, 1);
+				state.scenarios.splice(target, 0, moved);
+				renderScenarios();
+			}
+
+			row.appendChild(toolBtn('↑', 'Поднять выше', index === 0, () => move(-1)));
+			row.appendChild(toolBtn('↓', 'Опустить ниже', index === state.scenarios.length - 1, () => move(1)));
+			row.appendChild(toolBtn('✕', 'Удалить сценарий', state.scenarios.length === 1, () => {
+				readState();
+				state.scenarios.splice(index, 1);
+				renderScenarios();
+			}));
+
+			rows.appendChild(row);
+		});
+
+		form.addScenario.disabled = state.scenarios.length >= MAX_SCENARIOS;
+		scenarios.counter.textContent = `${state.scenarios.length}`;
+	}
+
+	const renderViewports = () => {
+		const rows = form.viewports;
+		rows.textContent = '';
+
+		state.viewports.forEach((viewport, index) => {
+			const row = document.createElement('div');
+			row.className = 'vrt-form__row vrt-form__row--viewport';
+
+			const select = document.createElement('select');
+			select.className = 'vrt-form__input';
+
+			Object.entries(VIEWPORT_PRESETS).forEach(([label, size]) => {
+				const option = document.createElement('option');
+				option.value = label;
+				option.textContent = `${label} — ${size.width}×${size.height}`;
+				select.appendChild(option);
+			});
+
+			const custom = document.createElement('option');
+			custom.value = '';
+			custom.textContent = 'Свой…';
+			select.appendChild(custom);
+
+			select.value = matchViewportPreset(viewport.label, viewport.width, viewport.height) || '';
+
+			// Пресет только подставляет значения: подпись и размеры
+			// остаются редактируемыми, свой вьюпорт задаётся руками
+			select.addEventListener('change', () => {
+				const preset = VIEWPORT_PRESETS[select.value];
+				if (!preset) {
+					return;
+				}
+				row.querySelector('.vrt-form__field--label input').value = select.value;
+				row.querySelector('.vrt-form__field--width input').value = preset.width;
+				row.querySelector('.vrt-form__field--height input').value = preset.height;
+			});
+
+			row.appendChild(field('Пресет', select, 'vrt-form__field--select'));
+			row.appendChild(field('Подпись', input(viewport.label, { maxlength: 64 }), 'vrt-form__field--label'));
+			row.appendChild(field('Ширина', input(viewport.width, { type: 'number', min: MIN_DIMENSION, max: MAX_DIMENSION }), 'vrt-form__field--width'));
+			row.appendChild(field('Высота', input(viewport.height, { type: 'number', min: MIN_DIMENSION, max: MAX_DIMENSION }), 'vrt-form__field--height'));
+
+			row.appendChild(toolBtn('✕', 'Удалить вьюпорт', state.viewports.length === 1, () => {
+				readState();
+				state.viewports.splice(index, 1);
+				renderViewports();
+			}));
+
+			rows.appendChild(row);
+		});
+
+		form.addViewport.disabled = state.viewports.length >= MAX_VIEWPORTS;
+		viewports.counter.textContent = `${state.viewports.length}`;
+	}
+
+	/* --- Подвал и сохранение --- */
+
+	const footer = document.createElement('div');
+	footer.className = 'vrt-form__footer';
+
+	const note = document.createElement('span');
+	note.className = 'vrt-form__note';
+	note.textContent = 'пути, движок и отчёт сервер подставит сам';
+
+	const actions = document.createElement('div');
+	actions.className = 'vrt-form__actions';
+
+	const saveBtn = document.createElement('button');
+	saveBtn.type = 'button';
+	saveBtn.className = 'vrt-blue';
+	saveBtn.textContent = config ? 'Сохранить' : 'Создать проект';
+
+	const cancelBtn = document.createElement('button');
+	cancelBtn.type = 'button';
+	cancelBtn.className = 'vrt-grey';
+	cancelBtn.textContent = 'Отмена';
+	cancelBtn.addEventListener('click', close);
+
+	const onKeyDown = e => {
+		if (e.key === 'Escape') {
+			close();
+		}
+	};
+	document.addEventListener('keydown', onKeyDown);
+
+	saveBtn.addEventListener('click', async () => {
+		const current = readState();
+		const problem = findConfigProblem(current);
+
+		if (problem) {
+			showError(problem.message);
+
+			// Ошибка из свёрнутого блока иначе осталась бы невидимой —
+			// вьюпорты закрыты по умолчанию
+			const section = form.sections[problem.section];
+			if (section) {
+				section.open = true;
+			}
+
+			return;
+		}
+
+		showError('');
+		setLoading(saveBtn);
+
+		const res = config ? await apiSaveConfig(name, current) : await apiCreateProject(name, current);
+
+		clearLoading(saveBtn);
+
+		// Ошибка остаётся в форме: 400 всегда указывает на конкретное
+		// поле, и закрывать окно ради сообщения незачем
+		if (res && res.status === 'error') {
+			showError(res.message || 'Не удалось сохранить конфиг');
+			return;
+		}
+
+		close();
+	});
+
+	actions.appendChild(saveBtn);
+	actions.appendChild(cancelBtn);
+
+	footer.appendChild(error);
+	footer.appendChild(note);
+	footer.appendChild(actions);
+
+	box.appendChild(head);
+	box.appendChild(body);
+	box.appendChild(footer);
+	overlay.appendChild(box);
+
+	// Клик по затемнению (но не по самому окну) закрывает — как в отчёте
+	overlay.addEventListener('click', e => {
+		if (e.target === overlay) {
+			close();
+		}
+	});
+
+	document.body.appendChild(overlay);
+
+	renderScenarios();
+	renderViewports();
+}
+
 const init = () => {
 	injectStyles();
 
@@ -639,6 +1550,7 @@ const init = () => {
 	}
 
 	addBtn('Создать проект', addProject);
+	addBtn('Настроить проект', setupProject);
 	addBtn('Создать референс', createReference);
 
 	addBtn('Проверить визуально', startTest, 'green');

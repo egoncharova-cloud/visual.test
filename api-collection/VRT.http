@@ -6,7 +6,53 @@
 
 ###
 # @name Создать проект
+# Конфиг из тела. Без тела берётся шаблон: 3 вьюпорта и сценарий main
+# на https://www.site.ru/ — его надо заменить, иначе референс снимут чужой сайт.
+# Если проект уже создан — 409, конфиг не перезаписывается.
 POST {{baseUrl}}/site/{{site_id}}
+Content-Type: application/json
+
+{
+  "viewports": [
+    { "label": "phone", "width": 375, "height": 667 },
+    { "label": "tablet", "width": 768, "height": 1024 },
+    { "label": "desktop", "width": 1920, "height": 1080 }
+  ],
+  "scenarios": [
+    {
+      "label": "main",
+      "url": "https://example.ru/",
+      "delay": 10000,
+      "hideSelectors": ["#cookie-banner"]
+    },
+    {
+      "label": "contacts",
+      "url": "https://example.ru/contacts/",
+      "delay": 10000,
+      "hideSelectors": []
+    }
+  ]
+}
+
+###
+# @name Прочитать конфиг
+GET {{baseUrl}}/site/{{site_id}}
+
+###
+# @name Сохранить конфиг
+# Перезаписывает существующий конфиг, предыдущая версия — в backstop.json.bak.
+PUT {{baseUrl}}/site/{{site_id}}
+Content-Type: application/json
+
+{
+  "viewports": [
+    { "label": "phone", "width": 375, "height": 667 },
+    { "label": "desktop", "width": 1920, "height": 1080 }
+  ],
+  "scenarios": [
+    { "label": "main", "url": "https://example.ru/", "delay": 10000, "hideSelectors": [] }
+  ]
+}
 
 ###
 # @name Запуск теста

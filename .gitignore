@@ -18,3 +18,4 @@ sftp.json
 
 # Локальная конфигурация с кредами (шаблон — .env.example)
 .env
+/works

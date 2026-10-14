@@ -18,6 +18,39 @@ const ALLOWED_ORIGINS = (process.env.CORS_ORIGIN || "https://seo3.altera")
 const NAME_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const ISSUE_ID_RE = /^\d{1,10}$/;
 
+/* Подписи сценариев и вьюпортов приходят из формы и обязательны.
+ *
+ * Латиница обязательна не по вкусу: BackstopJS подставляет label в имена
+ * файлов эталонных и тестовых скриншотов и в пути отчёта. Кириллица в
+ * именах файлов тянет за собой percent-encoding в ссылках архива отчёта,
+ * а выражение то же самое, что и для имени проекта — лишних правил не
+ * заводим */
+const LABEL_RE = /^[A-Za-z0-9_-]{1,64}$/;
+
+/* Границы значений из формы. Сервер проверяет их повторно, даже если
+ * фронтенд уже проверил: правила всё равно должны работать при обращении
+ * к API напрямую */
+const MIN_DIMENSION = 100;
+const MAX_DIMENSION = 5000;
+const MAX_DELAY = 120000;
+const DEFAULT_DELAY = 10000;
+const MAX_VIEWPORTS = 20;
+const MAX_SCENARIOS = 200;
+
+const URL_RE = /^https?:\/\/\S+$/i;
+
+/* Набор вьюпортов по умолчанию — как в шаблоне, которым заполняются
+ * проекты, созданные без тела запроса */
+const defaultViewports = () => [
+	{ label: "phone", width: 375, height: 667 },
+	{ label: "tablet", width: 768, height: 1024 },
+	{ label: "desktop", width: 1920, height: 1080 }
+];
+
+const defaultScenarios = () => [
+	{ label: "main", url: "https://www.site.ru/", delay: DEFAULT_DELAY, hideSelectors: [] }
+];
+
 /* Redmine для комментариев в задачах. URL по умолчанию — тот же домен, что и
  * в CORS_ORIGIN; задаётся отдельно, чтобы можно было публиковать комментарии
  * в другую инсталляцию Redmine */
@@ -60,7 +93,7 @@ app.use((req, res, next) => {
 			res.header("Access-Control-Allow-Origin", origin);
 		}
 	}
-	res.header("Access-Control-Allow-Methods", "GET,POST,DELETE,OPTIONS");
+	res.header("Access-Control-Allow-Methods", "GET,POST,PUT,DELETE,OPTIONS");
 	res.header("Access-Control-Allow-Headers", "Content-Type, Authorization");
 	if (req.method === "OPTIONS") {
 		return res.sendStatus(204);
@@ -408,56 +441,80 @@ app.get("/", (req, res) => {
 	res.json({ status: "im ok" });
 });
 
-/* Создание проекта */
+/* Создание проекта с конфигом из тела запроса */
 app.post("/site/:name", validateName, async (req, res) => {
 	const name = req.params.name;
 	const dir = path.join(SITES_DIR, name);
-	const configFile = path.join(dir, "backstop.json");
+	const configFile = sitePath(name);
 
 	try {
-		await fs.mkdir(dir, { recursive: true });
-
-		if (!(await exists(configFile))) {
-			await fs.writeFile(configFile, JSON.stringify({
-				id: name,
-				viewports: [
-					{ label: "phone", width: 375, height: 667 },
-					{ label: "tablet", width: 768, height: 1024 },
-					{ label: "desktop", width: 1920, height: 1080 }
-				],
-				scenarios: [
-					{ label: "main", url: "https://www.site.ru/", delay: 10000, hideSelectors: [] }
-				],
-				paths: {
-					bitmaps_reference: `${RESULTS_DIR}/${name}/ref`,
-					bitmaps_test: `${RESULTS_DIR}/${name}/test`,
-					html_report: `${RESULTS_DIR}/${name}/report`,
-					json_report: `${RESULTS_DIR}/${name}/json_report`
-				},
-				report: ["browser", "json"],
-				engine: "playwright",
-				engineOptions: {
-					browser: "chromium",
-					ignoreHTTPSErrors: true,
-					args: [
-						"--disable-http2",
-						"--disable-quic",
-						"--no-sandbox",
-						"--disable-dev-shm-usage"
-					]
-				}
-			}, null, 2));
-
-			await fs.chmod(configFile, 0o666); // rw-rw-rw-
+		// Молча перезаписывать конфиг нельзя: нажатие «Создать проект» на
+		// уже готовом проекте выглядело бы как успешное создание, и
+		// настроенные вручную сценарии пропали бы незаметно
+		if (await exists(configFile)) {
+			return res.status(409).json({
+				status: "error",
+				message: `Проект ${name} уже создан, конфиг не тронут. Изменить его можно кнопкой «Настроить проект» или запросом PUT /site/${name}.`
+			});
 		}
+
+		const parts = normalizeConfig(req.body);
+
+		await fs.mkdir(dir, { recursive: true });
+		await writeConfig(name, buildConfig(name, parts));
 
 		res.json({
 			status: true,
-			message: `Проект ${name} создан. Заполните конфиг по пути ${dir} и запустите создание референсов.`
+			created: true,
+			message: `Проект ${name} создан с конфигом из формы. Запустите создание референсов.`
 		});
 	} catch (e) {
+		if (e instanceof ConfigError) {
+			return res.status(400).json({ status: "error", message: e.message });
+		}
 		console.error(`Ошибка создания проекта ${name}:`, e.message);
 		res.status(500).json({ status: "error", message: `Не удалось создать проект: ${e.message}` });
+	}
+});
+
+/* Чтение конфига проекта — форма заполняется тем, что уже лежит на диске */
+app.get("/site/:name", validateName, requireConfig, async (req, res) => {
+	const name = req.params.name;
+
+	try {
+		const raw = await fs.readFile(sitePath(name), "utf-8");
+		res.json({ status: true, config: JSON.parse(raw) });
+	} catch (e) {
+		console.error(`Ошибка чтения конфига ${name}:`, e.message);
+		res.status(500).json({ status: "error", message: `Не удалось прочитать конфиг: ${e.message}` });
+	}
+});
+
+/* Сохранение конфига: перезаписывает существующий, создаёт отсутствующий */
+app.put("/site/:name", validateName, async (req, res) => {
+	const name = req.params.name;
+	const dir = path.join(SITES_DIR, name);
+
+	try {
+		const parts = normalizeConfig(req.body);
+		const existed = await exists(sitePath(name));
+
+		await fs.mkdir(dir, { recursive: true });
+		await writeConfig(name, buildConfig(name, parts), { backup: true });
+
+		res.json({
+			status: true,
+			updated: true,
+			message: existed
+				? `Конфиг проекта ${name} сохранён, предыдущая версия — в backstop.json.bak. Если сценарии или вьюпорты изменились, переснимите референс.`
+				: `Проект ${name} создан с конфигом из формы. Запустите создание референсов.`
+		});
+	} catch (e) {
+		if (e instanceof ConfigError) {
+			return res.status(400).json({ status: "error", message: e.message });
+		}
+		console.error(`Ошибка сохранения конфига ${name}:`, e.message);
+		res.status(500).json({ status: "error", message: `Не удалось сохранить конфиг: ${e.message}` });
 	}
 });
 
@@ -575,6 +632,242 @@ async function exists(p) {
 		return false;
 	}
 }
+
+/* Ошибка разбора конфига из тела запроса: это 400, а не 500 — клиент
+ * прислал не то, и отдельный класс отличает одно от другого в маршрутах */
+class ConfigError extends Error {}
+
+/**
+ * Приведение значения из формы к строке: не строки — пустая строка,
+ * чтобы следующая проверка дала внятное сообщение, а не TypeError.
+ *
+ * @param {*} value
+ * @returns {string}
+ */
+const asString = value => (typeof value === "string" ? value.trim() : "");
+
+/**
+ * Значение не задано: пусто, null или строка из одних пробелов.
+ * В отличие от asString различает число 0 и его отсутствие — иначе
+ * задержка 0 мс была бы неотличима от незаполненного поля.
+ *
+ * @param {*} value
+ * @returns {boolean}
+ */
+const isBlank = value =>
+	value === undefined || value === null || (typeof value === "string" && value.trim() === "");
+
+/**
+ * Приведение значения из формы к целому числу.
+ *
+ * @param {*} value
+ * @param {number} fallback - если значение не число
+ * @returns {number}
+ */
+const asInt = (value, fallback) => {
+	const n = Number(value);
+	return Number.isFinite(n) ? Math.trunc(n) : fallback;
+};
+
+/**
+ * Проверка уникальности подписей внутри одной группы.
+ *
+ * Уникальность нужна не для красоты: BackstopJS называет снимки парой
+ * «подпись сценария + подпись вьюпорта», и две одинаковые подписи внутри
+ * группы дают два разных сценария, которые в отчёте не отличить. Между
+ * группами совпадение допустимо — пара остаётся различимой.
+ *
+ * @param {Array<{label:string}>} items
+ * @param {string} group - группа родительным падежом: «сценариев» или «вьюпортов»
+ * @returns {void}
+ */
+const assertUniqueLabels = (items, group) => {
+	const seen = new Set();
+
+	for (const item of items) {
+		const label = item.label.toLowerCase();
+		if (seen.has(label)) {
+			throw new ConfigError(
+				`Подпись «${item.label}» уже есть среди ${group} — все подписи должны быть разными`
+			);
+		}
+		seen.add(label);
+	}
+};
+
+/**
+ * Вьюпорты из тела запроса.
+ *
+ * @param {*} raw
+ * @returns {Array<{label:string, width:number, height:number}>}
+ */
+const normalizeViewports = raw => {
+	if (raw === undefined) {
+		return defaultViewports();
+	}
+
+	if (!Array.isArray(raw) || raw.length === 0) {
+		throw new ConfigError("Нужен хотя бы один вьюпорт");
+	}
+
+	if (raw.length > MAX_VIEWPORTS) {
+		throw new ConfigError(`Вьюпортов не больше ${MAX_VIEWPORTS}`);
+	}
+
+	const viewports = raw.map((item, i) => {
+		const label = asString(item?.label);
+		if (!LABEL_RE.test(label)) {
+			throw new ConfigError(
+				`Вьюпорт ${i + 1}: подпись обязательна, только латиница, цифры, дефис и подчёркивание`
+			);
+		}
+
+		const width = asInt(item?.width, 0);
+		const height = asInt(item?.height, 0);
+		if (width < MIN_DIMENSION || width > MAX_DIMENSION) {
+			throw new ConfigError(
+				`Вьюпорт «${label}»: ширина от ${MIN_DIMENSION} до ${MAX_DIMENSION}`
+			);
+		}
+		if (height < MIN_DIMENSION || height > MAX_DIMENSION) {
+			throw new ConfigError(
+				`Вьюпорт «${label}»: высота от ${MIN_DIMENSION} до ${MAX_DIMENSION}`
+			);
+		}
+
+		return { label, width, height };
+	});
+
+	assertUniqueLabels(viewports, "вьюпортов");
+
+	return viewports;
+};
+
+/**
+ * Сценарии из тела запроса.
+ *
+ * @param {*} raw
+ * @returns {Array<{label:string, url:string, delay:number, hideSelectors:string[]}>}
+ */
+const normalizeScenarios = raw => {
+	if (raw === undefined) {
+		return defaultScenarios();
+	}
+
+	if (!Array.isArray(raw) || raw.length === 0) {
+		throw new ConfigError("Нужен хотя бы один сценарий");
+	}
+
+	if (raw.length > MAX_SCENARIOS) {
+		throw new ConfigError(`Сценариев не больше ${MAX_SCENARIOS}`);
+	}
+
+	const scenarios = raw.map((item, i) => {
+		const label = asString(item?.label);
+		if (!LABEL_RE.test(label)) {
+			throw new ConfigError(
+				`Сценарий ${i + 1}: подпись обязательна, только латиница, цифры, дефис и подчёркивание`
+			);
+		}
+
+		const url = asString(item?.url);
+		if (!URL_RE.test(url)) {
+			throw new ConfigError(
+				`Сценарий «${label}»: нужен адрес страницы, начинающийся с http:// или https://`
+			);
+		}
+
+		// Пустая строка в поле задержки — не ноль миллисекунд, а «не
+		// задано». Проверять надо само значение, а не его приведение к
+		// строке: asString на числе вернёт пустую строку и вместе с ним
+		// и число, и его текст
+		const delay = isBlank(item?.delay) ? DEFAULT_DELAY : asInt(item?.delay, DEFAULT_DELAY);
+		if (delay < 0 || delay > MAX_DELAY) {
+			throw new ConfigError(`Сценарий «${label}»: задержка от 0 до ${MAX_DELAY} мс`);
+		}
+
+		const hideSelectors = Array.isArray(item?.hideSelectors)
+			? item.hideSelectors.map(asString).filter(Boolean)
+			: [];
+
+		return { label, url, delay, hideSelectors };
+	});
+
+	assertUniqueLabels(scenarios, "сценариев");
+
+	return scenarios;
+};
+
+/**
+ * Разбор тела запроса в набор полей, которые имеет смысл менять руками.
+ *
+ * Всё остальное — id, paths, report, engine, engineOptions — собирает
+ * сервер: пути завязаны на RESULTS_DIR и имя проекта, а engineOptions
+ * описывают контейнер, а не сайт.
+ *
+ * @param {*} body - тело запроса
+ * @returns {{viewports:Array, scenarios:Array}}
+ */
+const normalizeConfig = body => ({
+	viewports: normalizeViewports(body?.viewports),
+	scenarios: normalizeScenarios(body?.scenarios)
+});
+
+/**
+ * Полный конфиг проекта.
+ *
+ * @param {string} name
+ * @param {{viewports:Array, scenarios:Array}} parts
+ * @returns {object}
+ */
+const buildConfig = (name, { viewports, scenarios }) => ({
+	id: name,
+	viewports,
+	scenarios,
+	paths: {
+		bitmaps_reference: `${RESULTS_DIR}/${name}/ref`,
+		bitmaps_test: `${RESULTS_DIR}/${name}/test`,
+		html_report: `${RESULTS_DIR}/${name}/report`,
+		json_report: `${RESULTS_DIR}/${name}/json_report`
+	},
+	report: ["browser", "json"],
+	engine: "playwright",
+	engineOptions: {
+		browser: "chromium",
+		ignoreHTTPSErrors: true,
+		args: [
+			"--disable-http2",
+			"--disable-quic",
+			"--no-sandbox",
+			"--disable-dev-shm-usage"
+		]
+	}
+});
+
+/**
+ * Запись конфига на диск.
+ *
+ * Перед перезаписью предыдущая версия остаётся в backstop.json.bak: смена
+ * сценариев или вьюпортов делает старые эталонные скриншоты неполными,
+ * а откатываться придётся вручную.
+ *
+ * @param {string} name
+ * @param {object} config
+ * @param {{backup?:boolean}} [opts]
+ * @returns {Promise<void>}
+ */
+const writeConfig = async (name, config, { backup = false } = {}) => {
+	const file = sitePath(name);
+
+	if (backup && (await exists(file))) {
+		await fs.copyFile(file, `${file}.bak`);
+	}
+
+	await fs.writeFile(file, JSON.stringify(config, null, 2), "utf-8");
+	// rw-rw-rw-: конфиг правится на хосте, а uid контейнера и пользователя,
+	// под которым запущен Docker, могут не совпадать
+	await fs.chmod(file, 0o666);
+};
 
 /* Обработчик необработанных ошибок маршрутов */
 app.use((err, req, res, next) => {
