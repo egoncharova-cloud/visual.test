@@ -19,7 +19,15 @@ async function collect(page, html, rules) {
         const visible=baseline?element.hasAttribute('data-vc-box'):(()=>{const rect=element.getBoundingClientRect();return rect.width>0&&rect.height>0&&getComputedStyle(element).visibility!=='hidden'})();
         return visible&&!rules.some(rule=>{try{return !!element.closest(rule.selector)}catch{return false}});
       }).map(element=>({key:key(element),tag:element.tagName,text:text(element.textContent)}));
-      return {title:text(doc.title),headings};
+      const blocks = [];
+      for (const selector of ['header, [role="banner"]', 'footer, [role="contentinfo"]']) {
+        [...doc.querySelectorAll(selector)].forEach((element, index) => {
+          if (rules.some(rule => { try { return element.matches(rule.selector) || element.closest(rule.selector) || element.querySelector(rule.selector); } catch { return true; } })) return;
+          const r = baseline ? JSON.parse(element.getAttribute('data-vc-box') || 'null') : element.getBoundingClientRect();
+          if (r?.width > 0 && r?.height > 0) blocks.push({ key: (selector.startsWith('header') ? 'header' : 'footer') + ':' + index, box: { x: baseline ? r.x : r.x + scrollX, y: baseline ? r.y : r.y + scrollY, width: r.width, height: r.height } });
+        });
+      }
+      return {title:text(doc.title),headings,blocks};
     };
     return {before:extract(old,true),after:extract(document,false)};
   },{html,rules});

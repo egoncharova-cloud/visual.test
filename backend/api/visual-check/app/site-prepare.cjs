@@ -5,6 +5,7 @@ const scope = require('./scope.cjs');
 const prepare = require('./prepare.cjs');
 const journal = require('./journal.cjs');
 const evidence = require('./change-evidence.cjs');
+const grouping = require('./grouping.cjs');
 function mask(file, boxes) {
   const image = PNG.sync.read(fs.readFileSync(file));
   for (const box of boxes) {
@@ -37,7 +38,7 @@ module.exports = async (page, scenario, viewport, isReference) => {
   // Keep the exact unmasked test capture for a later explicit acceptance.
   const rawDir=path.join(options.runDir,'raw-test');fs.mkdirSync(rawDir,{recursive:true});
   const capture=page.screenshot.bind(page);
-  page.screenshot=async args=>{const result=await capture(args);if(args?.path)fs.copyFileSync(args.path,path.join(rawDir,baselineFile));return result;};
+  page.screenshot=async args=>{const result=await capture(args);if(args?.path){fs.copyFileSync(args.path,path.join(rawDir,baselineFile));try{grouping.capture(metadata,path.join(options.baselineDir,'reference',baselineFile),args.path,path.join(options.runDir,'groups'),scenario.label+'_'+viewport.label);const stored=JSON.parse(fs.readFileSync(path.join(snapshots,snapshotName),'utf8'));fs.writeFileSync(path.join(snapshots,snapshotName),JSON.stringify({...stored,sharedBlocks:metadata.sharedBlocks}));}catch(error){journal.record({...page.vcTrace,step:'grouping',level:'warning',message:'Группировка блока недоступна: '+error.message});}}return result;};
   const snapshot = JSON.parse(fs.readFileSync(path.join(options.baselineDir, 'snapshots', snapshotName), 'utf8'));
   try{const semantic=await evidence.collect(page,snapshot.html,rules);metadata.semanticBefore=semantic.before;metadata.semanticAfter=semantic.after;}
   catch(error){journal.record({...page.vcTrace,step:'summary-evidence',status:'warning',level:'warning',message:'Не удалось уточнить текстовые изменения: '+error.message});}

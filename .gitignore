@@ -10,6 +10,7 @@ Thumbs.db
 sftp.json
 /backend/storage/results/*
 /backend/storage/sites/*
+/backend/storage/visual-check/
 # но пустые каталоги хранилища должны попадать в репозиторий
 !/backend/storage/results/.gitkeep
 !/backend/storage/sites/.gitkeep

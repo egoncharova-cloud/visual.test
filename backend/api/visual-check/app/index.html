@@ -128,7 +128,7 @@ const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&':'&am
 const number = value => new Intl.NumberFormat('ru-RU').format(value);
 function normalize(value) { try { const text = value.trim(); if (!text) return null; const url = new URL(/^[a-z][a-z\d+.-]*:/i.test(text) ? text : 'https://' + text); if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return null; return url.origin + '/'; } catch { return null; } }
 const date = value => new Date(value).toLocaleString('ru-RU', { timeZone:'Europe/Moscow', day:'numeric', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit' }) + ' МСК';
-const busy = () => pending || state.job?.state === 'running';
+const busy = () => pending;
 function fail(error) { $('#error').hidden = false; $('#error').textContent = error.message || error; }
 async function api(url, options = {}) { const response = await fetch(url, { ...options, headers: { 'X-Visual-Token':token, 'Content-Type':'application/json' } }); const data = await response.json(); if (!response.ok) throw new Error(data.error || 'Ошибка приложения'); return data; }
 const lines = value => value.split('\n').map(item => item.trim()).filter(Boolean);
@@ -162,13 +162,13 @@ async function loadSite(force = false) {
   catch (error) { fail(error); } finally { loading = false; render(); }
 }
 function render() {
-  const url = normalize($('#url').value), running = busy(), selected = state.sites.find(site => site.url === url);
+  const url = normalize($('#url').value), running = state.job?.state === 'running', selected = state.sites.find(site => site.url === url);
   $('#saved-list').innerHTML = state.sites.length ? state.sites.map(site => `<button class="saved-site ${site.url===url?'active':''}" data-id="${site.id}">${esc(new URL(site.url).host)}<small>${site.baseline ? 'Эталон: ' + number(site.baseline.pageCount) + ' страниц' : site.inventory ? 'Найдено: ' + number(site.inventory.pageCount) + ' страниц' : 'Список ещё не составлен'}</small></button>`).join('') : '<p class="side-empty">Здесь появятся ваши сайты.</p>';
-  $('#reference').disabled = running || !url || !connected;
-  $('#test').disabled = running || !url || !connected || !detail?.baseline?.pages;
-  $('#save-settings').disabled = running || !url || !dirty; $('#cancel-job').hidden = state.job?.state !== 'running';
-  $('#url').disabled = running;
-  for (const id of ['selected-pages','page-patterns','block-custom','max-pages','include-queries','manual-urls',...presets.map(rule=>rule.id)]) $('#' + id).disabled = running;
+  $('#reference').disabled = pending || !url || !connected;
+  $('#test').disabled = pending || !url || !connected || !detail?.baseline?.pages;
+  $('#save-settings').disabled = pending || running || !url || !dirty; $('#cancel-job').hidden = state.job?.state !== 'running';
+  $('#url').disabled = pending;
+  for (const id of ['selected-pages','page-patterns','block-custom','max-pages','include-queries','manual-urls',...presets.map(rule=>rule.id)]) $('#' + id).disabled = pending;
   $('#settings-state').textContent = dirty ? 'Настройки применятся при запуске' : 'Настройки сохранены'; $('#settings-state').className = dirty ? 'site-dirty' : 'site-small';
   $('#reference').textContent = detail?.baseline ? 'Обновить эталон' : 'Снять эталон';
   $('#baseline-meta').textContent = detail?.baseline?.pages ? `Эталон: ${number(detail.baseline.pages.length)} страниц · Последнее обновление: ${date(detail.baseline.time)}. Перед следующей проверкой переснимать эталон не нужно.` : detail?.baseline ? 'Для нового режима нужен новый эталон. Предыдущие снимки сохранены.' : 'Нажмите «Снять эталон». Список страниц сформируется автоматически.';
@@ -191,6 +191,7 @@ function render() {
   $('#details').hidden = !job?.log; $('#log').textContent=job?.log || '';
 
   renderJournal(job);
+  window.renderQueue?.(state.queue);
 }
 function markDirty() { dirty=true; render(); }
 async function refresh() { try { state=await api('/api/state'); connected=true; await loadSite(); render(); } catch { connected=false; render(); } }
@@ -202,7 +203,7 @@ async function saveSettings() {
 }
 async function start(action,replace=false) {
   pending=true; $('#error').hidden=true; render();
-  try { const url=normalize($('#url').value), settings=readSettings(); state.job=await api('/api/jobs',{method:'POST',body:JSON.stringify({url,action,replace,settings})}); dirty=false; loaded=''; $('#url').value=url; localStorage.setItem('visual-url',url); await refresh(); }
+  try { const url=normalize($('#url').value), settings=readSettings(); await api('/api/jobs',{method:'POST',body:JSON.stringify({url,action,replace,settings})}); dirty=false; loaded=''; $('#url').value=url; localStorage.setItem('visual-url',url); await refresh(); }
   catch(error){fail(error)} finally{pending=false;render()}
 }
 $('#save-settings').onclick=saveSettings;

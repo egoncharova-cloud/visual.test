@@ -8,6 +8,8 @@ const scope = require('./scope.cjs');
 const journal = require('./journal.cjs');
 const testSummary = require('./test-summary.cjs');
 const acceptance = require('./accept-changes.cjs');
+const JobQueue = require('./job-queue.cjs');
+const grouping = require('./grouping.cjs');
 const ROOT = path.resolve(__dirname, '..');
 const STORAGE = process.env.VISUAL_CHECK_STORAGE ? path.resolve(process.env.VISUAL_CHECK_STORAGE) : path.join(ROOT, 'app-storage');
 const INDEX = path.join(STORAGE, 'sites.json');
@@ -88,7 +90,7 @@ function summary(site) {
     baseline: site.baseline ? { run: site.baseline.run, time: site.baseline.time, pageCount: site.baseline.pages?.length || 1, legacy: !site.baseline.pages } : null,
     latest: site.latest };
 }
-function startJob(url, action, replace, inputSettings) {
+function startJob(url, action, replace, inputSettings, completed) {
   if (job?.state === 'running') throw new Error('Дождитесь завершения текущей задачи или остановите её.');
   const site = getSite(url, true);
   const rules = scope.settings(inputSettings || site.settings);
@@ -151,6 +153,7 @@ function startJob(url, action, replace, inputSettings) {
         const counts = { pass: 0, fail: 0, error: 0 }; tests.forEach(test => counts[test.status]++);
         const generated=testSummary.save(runDir,testSummary.create({siteUrl:site.url,runId:run,tests:testSummary.readTests(runDir),coverage:job.scope,reportPath:`/files/${site.id}/runs/${run}/report/index.html`}));
         testSummary.attach(runDir,generated);
+        grouping.attach(runDir);
         job.summaryText=generated.text;job.summaryStats=generated.stats;
         site.latest = { run, time: new Date().toISOString(), ...counts, pageCount: urls.length, newCount: plan.newPages.length, report: `/files/${site.id}/runs/${run}/report/index.html` };
         job.state = counts.error ? 'error' : 'done';
@@ -167,9 +170,16 @@ function startJob(url, action, replace, inputSettings) {
     journal.record({phase:'task',step:'job-end',status:job.state==='error'?'error':'done',level:job.state==='error'?'error':'info',message:job.message},journalFile);
     if(!fs.existsSync(path.join(runDir,'run.log')))fs.writeFileSync(path.join(runDir,'run.log'),job.log);
     fs.writeFileSync(path.join(runDir, 'result.json'), JSON.stringify({ ...job, log: undefined }, null, 2));
+    completed?.(job);
   });
   return job;
 }
+
+const queue = new JobQueue(path.join(STORAGE, 'queue.json'), input => new Promise((resolve, reject) => {
+  try { startJob(input.url, input.action, input.replace, input.settings, resolve); }
+  catch (error) { reject(error); }
+}));
+setImmediate(() => queue.pump());
 
 function json(res, status, data) { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(data)); }
 async function body(req) { let text = ''; for await (const chunk of req) { text += chunk; if (text.length > 4000000) throw new Error('Слишком большой запрос.'); } return JSON.parse(text); }
@@ -180,13 +190,14 @@ const server = http.createServer(async (req, res) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     if (req.method === 'GET' && pathname === '/') {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
-      return res.end(fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8').replace('/* APP_TOKEN */', JSON.stringify(TOKEN)));
+      return res.end(fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8').replace('/* APP_TOKEN */', JSON.stringify(TOKEN)).replace('</body>', '<script src="/visual/queue-ui.js"></script></body>'));
     }
+    if (req.method === 'GET' && pathname === '/queue-ui.js') { res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-store' }); return res.end(fs.readFileSync(path.join(__dirname, 'queue-ui.js'), 'utf8')); }
     if(req.method==='GET'&&pathname==='/report-acceptance.js'){res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8','Cache-Control':'no-cache'});return res.end(fs.readFileSync(path.join(__dirname,'report-acceptance.js'),'utf8'));}
-    if (req.method === 'GET' && pathname === '/api/health') return json(res, 200, { app: 'visual-check', version: 4, features: ['site-scan', 'page-exclusions', 'block-masks','live-journal','test-summary','accept-page-changes','report-acceptance'], pid: process.pid });
+    if (req.method === 'GET' && pathname === '/api/health') return json(res, 200, { app: 'visual-check', version: 5, features: ['site-scan', 'page-exclusions', 'block-masks','live-journal','test-summary','accept-page-changes','report-acceptance','persistent-queue','real-grouping'], pid: process.pid });
     if (pathname.startsWith('/api/')) {
       if (req.headers['x-visual-token'] !== TOKEN) return json(res, 403, { error: 'Обновите окно приложения.' });
-      if (req.method === 'GET' && pathname === '/api/state') return json(res, 200, { sites: sites.map(summary), job: job ? { ...job, scope: undefined } : null });
+      if (req.method === 'GET' && pathname === '/api/state') return json(res, 200, { sites: sites.map(summary), job: job ? { ...job, scope: undefined } : null, queue: queue.list() });
       if(req.method==='GET'&&pathname==='/api/summary'){
         const site=getSite(new URL(req.url,ORIGIN).searchParams.get('url'));
         if(site&&job?.url===site.url&&job.action==='test'&&job.state==='error'&&job.summaryText){const file=path.join(STORAGE,site.id,'runs',job.id,'summary.json');if(fs.existsSync(file))return json(res,200,{summary:JSON.parse(fs.readFileSync(file))});}
@@ -237,7 +248,16 @@ const server = http.createServer(async (req, res) => {
       if (req.method === 'POST' && pathname === '/api/jobs') {
         const input = await body(req);
         if (!['scan', 'reference', 'test'].includes(input.action)) throw new Error('Неизвестная команда.');
-        return json(res, 202, startJob(normalize(input.url), input.action, input.replace === true, input.settings));
+        const url = scope.rootUrl(input.url), site = getSite(url);
+        const settings = scope.settings(input.settings || site?.settings);
+        scope.plan({ ...site, url }, settings);
+        if (input.action === 'reference' && site?.baseline && input.replace !== true) throw Error('Подтвердите обновление эталона.');
+        if (input.action === 'test' && !site?.baseline?.pages) throw Error('Сначала создайте эталон сайта.');
+        return json(res, 202, queue.add({ url, action: input.action, replace: input.replace === true, settings }));
+      }
+      if (req.method === 'POST' && pathname === '/api/queue/cancel') {
+        queue.cancel((await body(req)).id);
+        return json(res, 200, { ok: true });
       }
       return json(res, 404, { error: 'Не найдено' });
     }
