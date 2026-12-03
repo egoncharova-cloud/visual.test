@@ -16,7 +16,6 @@ const INDEX = path.join(STORAGE, 'sites.json');
 const PORT = Number(process.env.VISUAL_CHECK_PORT || 43127);
 const ORIGIN = `http://visual:${PORT}`;
 const TOKEN = crypto.randomBytes(24).toString('hex');
-const VIEWPORTS = [{ label: 'Desktop', width: 1440, height: 1000 }, { label: 'Mobile', width: 390, height: 844 }];
 fs.mkdirSync(STORAGE, { recursive: true });
 let sites = fs.existsSync(INDEX) ? JSON.parse(fs.readFileSync(INDEX, 'utf8')) : [];
 function restoreLastJob(){
@@ -50,9 +49,10 @@ function siteReportDetails(template, coverage, tests, runDir) {
   }
   const list = values => values.map(value => `<li style="overflow-wrap:anywhere">${escapeHtml(value)}</li>`).join('');
   const panel = `<section style="background:#fff;border:1px solid #dce5db;border-radius:10px;padding:20px;margin-bottom:24px;line-height:1.8;font-size:14px"><strong>Объём проверки сайта</strong><p>В списке: ${coverage.total} · Включено: ${coverage.included} · Исключено: ${coverage.excluded} · Проверено с эталоном: ${coverage.compared.length} · Без эталона: ${coverage.newPages.length}</p>${coverage.truncated ? '<p style="color:#a2642f">Обход остановлен на установленном пределе. Этот отчёт не охватывает весь сайт.</p>' : ''}${coverage.newPages.length ? `<details><summary>Страницы без эталона (${coverage.newPages.length}) — не считаются совпавшими</summary><ul>${list(coverage.newPages)}</ul></details>` : ''}${coverage.blockRules.length ? `<details><summary>Исключённые блоки (${coverage.blockRules.length})</summary><ul>${list(coverage.blockRules.map(rule => `${rule.name}: ${rule.selector}; страницы: ${rule.pages}`))}</ul><p>Области блока в эталоне и новом снимке закрыты одинаковыми белыми масками. Исходный эталон сохранён.</p></details>` : ''}${notes.length ? `<details><summary>Не найденные блоки (${notes.length})</summary><ul>${list(notes)}</ul></details>` : ''}</section>`;
-  return template.replace('<div class="dataset-switch"', panel + '<div class="dataset-switch"').replace('1 страница · 2 устройства', `${new Set(tests.map(test => test.label)).size} страниц · 2 устройства`).replace('Баннер cookie включён в сравнение.', coverage.blockRules.length ? 'Указанные в настройках блоки исключены одинаковыми масками.' : 'Блоки сравниваются без исключений.');
+  return template.replace('<div class="dataset-switch"', panel + '<div class="dataset-switch"').replace('1 страница · 2 устройства', `${new Set(tests.map(test => test.label)).size} страниц · экранов: ${scope.viewports(coverage.viewports).length}`).replace('Баннер cookie включён в сравнение.', coverage.blockRules.length ? 'Указанные в настройках блоки исключены одинаковыми масками.' : 'Блоки сравниваются без исключений.');
 }
 function writeReport(site, runDir, coverage) {
+  const VIEWPORTS = scope.viewports(coverage.viewports);
   const source = path.join(runDir, 'html/config.js');
   const text = fs.existsSync(source) ? fs.readFileSync(source, 'utf8').trim() : 'report({"tests":[]});';
   if (!text.startsWith('report(') || !text.endsWith(');')) throw new Error('Не удалось прочитать результат сравнения.');
@@ -61,7 +61,7 @@ function writeReport(site, runDir, coverage) {
   const tests = report.tests.map(({ pair, status }) => {
     const vp = VIEWPORTS.find(v => v.label === pair.viewportLabel);
     const image = value => value ? path.relative(target, path.resolve(runDir, 'html', value)).split(path.sep).join('/') : null;
-    return { label: pair.url || pair.scenario?.url || pair.label || 'Страница сайта', device: vp?.label === 'Mobile' ? 'Телефон' : 'Компьютер', width: vp?.width, height: vp?.height,
+    return { label: pair.url || pair.scenario?.url || pair.label || 'Страница сайта', device: vp?.label === 'Mobile' ? 'Телефон' : vp?.label === 'Desktop' ? 'Компьютер' : pair.viewportLabel, width: vp?.width, height: vp?.height,
       status: pair.error || pair.engineErrorMsg ? 'error' : status === 'pass' ? 'pass' : 'fail', percent: pair.diff ? Number(pair.diff.rawMisMatchPercentage ?? pair.diff.misMatchPercentage) : null,
       threshold: pair.misMatchThreshold, sameDimensions: pair.diff?.isSameDimensions, error: pair.error || pair.engineErrorMsg || null,
       reference: image(pair.reference), current: image(pair.test), diff: image(pair.diffImage) };
@@ -94,6 +94,7 @@ function startJob(url, action, replace, inputSettings, completed) {
   if (job?.state === 'running') throw new Error('Дождитесь завершения текущей задачи или остановите её.');
   const site = getSite(url, true);
   const rules = scope.settings(inputSettings || site.settings);
+  if (action === 'test') scope.assertViewports(site, rules);
   let plan = scope.plan(site, rules);
   if (action === 'reference' && site.baseline && !replace) throw new Error('Подтвердите обновление эталона.');
   if (action === 'test' && !site.baseline?.pages) throw new Error('Нужен новый эталон сайта. Старый эталон одной страницы сохранён на диске.');
@@ -139,14 +140,14 @@ function startJob(url, action, replace, inputSettings, completed) {
         if (result.truncated) job.message += ' Достигнут предел обхода; это НЕ полный список сайта.';
       } else if (action === 'reference') {
         if (!result.pages.length) throw new Error(failureMessage(result.log, 'Не удалось сохранить эталоны страниц.'));
-        site.baseline = { run, time: new Date().toISOString(), pages: result.pages, failed: result.failed,
+        site.baseline = { run, viewports: rules.viewports, time: new Date().toISOString(), pages: result.pages, failed: result.failed,
           createdAt: new Date().toISOString(), images: result.pages.slice(0, 1).flatMap(page => Object.values(page.images).map(name => `/files/${site.id}/runs/${run}/reference/${name}`)) };
         site.latest = null;
-        job.message = `Эталон готов для ${result.pages.length} страниц (${result.pages.length * 2} снимков).`;
+        job.message = `Эталон готов для ${result.pages.length} страниц (${result.pages.length * rules.viewports.length} снимков).`;
         if (result.failed.length) {job.partial=true;job.message += ` Не удалось снять: ${result.failed.length}. Они останутся без эталона и будут отмечены отдельно.`;}
       } else {
         if (urls.length && !fs.existsSync(path.join(runDir, 'html/config.js'))) throw new Error(failureMessage(result.log || job.log, 'Не удалось сформировать отчёт.'));
-        job.scope = { total: plan.pages.length, included: plan.included.length, excluded: plan.excludedCount, newPages: plan.newPages,
+        job.scope = { viewports: rules.viewports, total: plan.pages.length, included: plan.included.length, excluded: plan.excludedCount, newPages: plan.newPages,
           compared: urls, blockRules: rules.blockRules, truncated: plan.truncated };
         const endReport=journal.start({phase:'report',step:'custom-report',timing:'report',message:'Собираем отчёт по выбранному шаблону'},journalFile);
         let tests;try{tests=writeReport(site, runDir, job.scope);endReport()}catch(error){endReport({status:'error',level:'error',message:error.message});throw error;}
@@ -190,8 +191,9 @@ const server = http.createServer(async (req, res) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     if (req.method === 'GET' && pathname === '/') {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
-      return res.end(fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8').replace('/* APP_TOKEN */', JSON.stringify(TOKEN)).replace('</body>', '<script src="/visual/queue-ui.js"></script></body>'));
+      return res.end(fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8').replace('/* APP_TOKEN */', JSON.stringify(TOKEN)).replace('</body>', '<script src="/visual/viewport-ui.js"></script><script src="/visual/queue-ui.js"></script></body>'));
     }
+    if (req.method === 'GET' && pathname === '/viewport-ui.js') { res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-store' }); return res.end(fs.readFileSync(path.join(__dirname, 'viewport-ui.js'), 'utf8')); }
     if (req.method === 'GET' && pathname === '/queue-ui.js') { res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-store' }); return res.end(fs.readFileSync(path.join(__dirname, 'queue-ui.js'), 'utf8')); }
     if(req.method==='GET'&&pathname==='/report-acceptance.js'){res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8','Cache-Control':'no-cache'});return res.end(fs.readFileSync(path.join(__dirname,'report-acceptance.js'),'utf8'));}
     if (req.method === 'GET' && pathname === '/api/health') return json(res, 200, { app: 'visual-check', version: 5, features: ['site-scan', 'page-exclusions', 'block-masks','live-journal','test-summary','accept-page-changes','report-acceptance','persistent-queue','real-grouping'], pid: process.pid });
@@ -253,6 +255,7 @@ const server = http.createServer(async (req, res) => {
         scope.plan({ ...site, url }, settings);
         if (input.action === 'reference' && site?.baseline && input.replace !== true) throw Error('Подтвердите обновление эталона.');
         if (input.action === 'test' && !site?.baseline?.pages) throw Error('Сначала создайте эталон сайта.');
+        if (input.action === 'test') scope.assertViewports(site, settings);
         return json(res, 202, queue.add({ url, action: input.action, replace: input.replace === true, settings }));
       }
       if (req.method === 'POST' && pathname === '/api/queue/cancel') {

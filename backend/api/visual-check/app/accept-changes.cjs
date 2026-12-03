@@ -1,7 +1,6 @@
 const fs=require('node:fs'),path=require('node:path');
 const {PNG}=require('pngjs');
 const scope=require('./scope.cjs');
-const viewports=['Desktop','Mobile'];
 const read=file=>JSON.parse(fs.readFileSync(file,'utf8'));
 function inspect(site,storage,requestedRun){
   if(!site?.latest||!site.baseline?.pages)return {run:null,pages:[]};
@@ -9,6 +8,7 @@ function inspect(site,storage,requestedRun){
   const source=fs.readFileSync(path.join(dir,'html/config.js'),'utf8').trim();
   const tests=JSON.parse(source.slice(7,-2)).tests;
   const request=read(path.join(dir,'request.json'));
+  const viewports=scope.viewports(request.settings?.viewports).map(vp=>vp.label);
   const pages=[];
   for(const url of new Set(tests.filter(test=>test.status!=='pass').map(test=>test.pair.url))){
     const rows=tests.filter(test=>test.pair.url===url);
@@ -38,8 +38,10 @@ function accept(site,storage,run,url){
   if(item.accepted)throw Error('Изменения этой страницы уже приняты.');
   if(!item.available)throw Error(item.reason);
   const page=site.baseline.pages.find(page=>page.url===url),dir=path.join(storage,site.id,'runs',run);
+  const sizes=scope.viewports(read(path.join(dir,'request.json')).settings?.viewports);
+  const viewports=sizes.map(vp=>vp.label);
   // Validate both captures before writing anything; source captures and old references stay intact.
-  for(const vp of viewports){const image=PNG.sync.read(fs.readFileSync(path.join(dir,'raw-test',page.images[vp])));if(image.width<(vp==='Desktop'?1440:390)||image.height<(vp==='Desktop'?1000:844))throw Error('Исходный снимок неполный. Повторите проверку.');}
+  for(const vp of sizes){const image=PNG.sync.read(fs.readFileSync(path.join(dir,'raw-test',page.images[vp.label])));if(image.width<vp.width||image.height<vp.height)throw Error('Исходный снимок неполный. Повторите проверку.');}
   const ref=path.join(dir,'reference');fs.mkdirSync(ref,{recursive:true});
   for(const vp of viewports)fs.copyFileSync(path.join(dir,'raw-test',page.images[vp]),path.join(ref,page.images[vp]));
   const now=new Date().toISOString();

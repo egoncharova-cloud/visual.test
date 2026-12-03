@@ -20,7 +20,7 @@
       button.disabled=!page.available||!!pendingPage||data.busy;
       button.textContent=page.accepted?'Изменения приняты':pendingPage===url?'Сохраняем…':'Принять изменения';
       text.classList.toggle('report-acceptance-error',!!error);
-      text.textContent=error||(page.accepted?'Принято в эталон: '+date(page.acceptedAt)+'. Обе версии страницы сохранены.':page.reason||(data.busy?'Дождитесь завершения текущей проверки.':'Обновит эталон только этой страницы для компьютера и телефона снимками из этой проверки.'));
+      text.textContent=error||(page.accepted?'Принято в эталон: '+date(page.acceptedAt)+'. Обе версии страницы сохранены.':page.reason||(data.busy?'Дождитесь завершения текущей проверки.':'Обновит эталон этой страницы для всех экранов из этой проверки.'));
     }
   }
   async function refresh(){if(loading||pendingPage)return;loading=true;try{data=await api('/api/changes?url='+encodeURIComponent(config.siteUrl)+'&run='+encodeURIComponent(config.run));error='';render();}catch(e){error=e.message;render();}finally{loading=false;}}

@@ -1,7 +1,6 @@
 const fs=require('node:fs'),path=require('node:path');
 const crypto=require('node:crypto');
 const scope=require('./scope.cjs'),evidence=require('./change-evidence.cjs');
-const viewportLabels=['Desktop','Mobile'];
 const plural=(n,forms)=>n%100>=11&&n%100<=14?forms[2]:n%10===1?forms[0]:n%10>=2&&n%10<=4?forms[1]:forms[2];
 const quote=value=>{const text=String(value||'').replace(/\s+/g,' ').trim();return '«'+text.slice(0,180)+(text.length>180?'…':'')+'»'};
 function reason(error){const text=String(error||'');if(/NETWORK_CHANGED/.test(text))return 'изменилось сетевое соединение';if(/timeout/i.test(text))return 'превышено время ожидания загрузки';if(/Reference (image|file) not found/i.test(text))return 'не найден эталонный снимок';if(/ERR_NAME_NOT_RESOLVED/.test(text))return 'не найден адрес сайта';if(/ERR_CONNECTION|ERR_TIMED_OUT/.test(text))return 'ошибка подключения к сайту';if(/Target closed|Session closed/.test(text))return 'закрылась тестовая вкладка Chromium';const http=text.match(/HTTP\s*(\d{3})/);return http?'сайт вернул HTTP '+http[1]:'не удалось выполнить сравнение снимка';}
@@ -25,6 +24,7 @@ function readTests(runDir){
   });
 }
 function create({siteUrl,runId,tests,coverage,reportPath,finished=new Date().toISOString()}){
+  const viewportLabels=scope.viewports(coverage.viewports).map(vp=>vp.label);
   const groups=new Map();
   for(const url of coverage.compared||[])groups.set(url,[]);
   for(const test of tests){if(!test.url)continue;if(!groups.has(test.url))groups.set(test.url,[]);groups.get(test.url).push(test)}
@@ -45,7 +45,7 @@ function create({siteUrl,runId,tests,coverage,reportPath,finished=new Date().toI
   const stats={includedPages:total,checkedPages:checked,changedPages:changed.length,unchangedPages:unchanged.length,errorPages:errors.length,newPages:newPages.length,excludedPages:coverage.excluded||0};
   const lines=[];
   const word=plural(checked,['страница','страницы','страниц']),verb=plural(checked,['Проверена','Проверены','Проверено']);
-  lines.push(checked===total?`${verb} ${checked} ${word} — на компьютере и телефоне.`:`Полностью проверено страниц: ${checked} из ${total}.`);
+  lines.push(checked===total?`${verb} ${checked} ${word} — экраны: ${viewportLabels.join(', ')}.`:`Полностью проверено страниц: ${checked} из ${total}.`);
   if(changed.length)lines.push(`Найдены отличия на ${changed.length} ${plural(changed.length,['странице','страницах','страницах'])}:`);
   else if(checked)lines.push(errors.length||newPages.length?'На полностью проверенных страницах отличий сверх допуска не найдено.':'Отличий сверх допуска не найдено.');
   else lines.push('Успешных полных сравнений с эталоном нет.');
@@ -89,6 +89,7 @@ function fromStored(site,runDir,runId,reportPath){
   if(!fs.existsSync(path.join(runDir,'html/config.js')))return null;
   const tests=readTests(runDir),compared=worker?.plan?.comparable||request?.urls||[...new Set(tests.map(test=>test.url).filter(Boolean))];
   const coverage=result?.scope||{compared,included:worker?.plan?.included?.length??compared.length,newPages:worker?.plan?.newPages||[],excluded:worker?.plan?.excludedCount||0,truncated:worker?.inventory?.truncated||false};
+  coverage.viewports ||= request?.settings?.viewports;
   const value=save(runDir,{...create({siteUrl:site.url,runId,tests,coverage,reportPath,finished:result?.finished||site.latest?.time}),sourceStamp:stamp});attach(runDir,value);return value;
 }
 module.exports={create,readTests,save,attach,fromStored};

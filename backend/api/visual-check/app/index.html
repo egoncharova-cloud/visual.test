@@ -231,7 +231,7 @@ function paintJournal(){
   const summary=data.summary||{};
   $('#journal-shot-count').textContent=summary.totalShots?`${summary.completedShots} / ${summary.totalShots}`:'—';
   $('#journal-errors').textContent=number(summary.errors||0);$('#journal-retries').textContent=number(summary.retries||0);
-  $('#journal-explanation').textContent=summary.totalShots?`Съёмку выполняет BackstopJS: ${summary.pageCount} страниц × 2 размера экрана = ${summary.totalShots} снимков. Сейчас снимается по одному изображению за раз.`:'Съёмку выполняет BackstopJS на сервере. Здесь видны обход сайта, запуск Chromium, загрузка страниц и сохранение снимков.';
+  $('#journal-explanation').textContent=summary.totalShots?`Съёмку выполняет BackstopJS: ${summary.pageCount} страниц × ${summary.totalShots / summary.pageCount} экранов = ${summary.totalShots} снимков. Сейчас снимается по одному изображению за раз.`:'Съёмку выполняет BackstopJS на сервере. Здесь видны обход сайта, запуск Chromium, загрузка страниц и сохранение снимков.';
   $('#journal-stage').textContent=job.state==='running'?(summary.active?.message||job.message):job.state==='error'?'Задача завершилась с ошибкой':job.partial?'Эталон сохранён частично':'Задача завершена';
   const context=summary.active;
   $('#journal-context').textContent=job.state==='running'&&context?[context.url,context.viewport==='Mobile'?'Телефон':context.viewport==='Desktop'?'Компьютер':''].filter(Boolean).join(' · '):job.url;

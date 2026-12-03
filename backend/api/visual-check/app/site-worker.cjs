@@ -6,7 +6,6 @@ const browserRuntime = require('./browser.cjs');
 const scope = require('./scope.cjs');
 const journal = require('./journal.cjs');
 const CLI = path.join(__dirname, 'backstop-runner.cjs');
-const VIEWPORTS = [{ label: 'Desktop', width: 1440, height: 1000 }, { label: 'Mobile', width: 390, height: 844 }];
 const send = data => { if(data.message) journal.record({phase:'task',step:'progress',status:'info',message:data.message});process.stdout.write(JSON.stringify(data) + '\n'); };
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function scanOnce(input) {
@@ -94,7 +93,9 @@ async function scan(input) {
 }
 async function capture(input) {
   const { runDir, action, urls, baseline, settings } = input;
-  const endCapture = journal.start({phase:'capture',step:'capture-set',message:`BackstopJS: ${urls.length} страниц × 2 размера, съёмка последовательно`,pageCount:urls.length,totalShots:urls.length*2,concurrency:1});
+  const VIEWPORTS = scope.viewports(settings.viewports);
+  const totalShots = urls.length * VIEWPORTS.length;
+  const endCapture = journal.start({phase:'capture',step:'capture-set',message:`BackstopJS: ${urls.length} страниц × ${VIEWPORTS.length} размеров, съёмка последовательно`,pageCount:urls.length,totalShots,concurrency:1});
   const referencePath = path.join(runDir, action === 'reference' ? 'reference' : 'masked-reference');
   fs.mkdirSync(referencePath, { recursive: true });
   const baselinePages = new Map((baseline?.pages || []).map(item => [item.url, item]));
@@ -116,7 +117,7 @@ async function capture(input) {
         if(/Writing browser report/.test(line)) journal.record({phase:'report',step:'report-start',status:'info',message:'Собираем HTML-отчёт BackstopJS'});
         if(/encountered an error|TimeoutError|Reference image not found/.test(line)) journal.record({phase:'capture',step:'engine-warning',level:'warning',status:'warning',message:line.trim()});
       }
-      if (text.includes('x Close Browser')) { completed++; send({ message: `Снимки: ${completed} из ${urls.length * 2}`, progress: { current: completed, total: urls.length * 2 } }); } };
+      if (text.includes('x Close Browser')) { completed++; send({ message: `Снимки: ${completed} из ${totalShots}`, progress: { current: completed, total: totalShots } }); } };
     child.stdout.on('data', append); child.stderr.on('data', append); child.on('error', reject); child.on('close', code=>{endEngine({level:code?'warning':'info',message:'BackstopJS завершил работу · код '+code});resolve(code)});
   });
   if (urls.length) {
@@ -132,7 +133,7 @@ async function capture(input) {
       const vp = VIEWPORTS[i], name = `visual_check_${label}_0_document_${i}_${vp.label}.png`, file = path.join(referencePath, name);
       if (fs.existsSync(file)) { const data = fs.readFileSync(file); if (data.length > 24 && data.readUInt32BE(16) >= vp.width && data.readUInt32BE(20) >= vp.height) images[vp.label] = name; }
     }
-    if (Object.keys(images).length === 2) pages.push({ url, label, images }); else failed.push(url);
+    if (Object.keys(images).length === VIEWPORTS.length) pages.push({ url, label, images }); else failed.push(url);
   }
   return { pages, failed, code, log: log.slice(-18000) };
 }

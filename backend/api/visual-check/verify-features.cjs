@@ -10,6 +10,13 @@ const pause = () => new Promise(resolve => setImmediate(resolve));
 
 (async () => {
 	const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vrt-features-'));
+	assert.equal(scope.settings().viewports.length, 2);
+	assert.throws(() => scope.settings({ viewports: [] }));
+	assert.throws(() => scope.settings({ viewports: [{label:'Wide',width:0,height:720}] }));
+	assert.throws(() => scope.settings({ viewports: [{label:'Wide',width:1280,height:720},{label:'wide',width:800,height:600}] }));
+	const custom = scope.settings({ viewports: [{label:'Tablet',width:768,height:900}] });
+	assert.throws(() => scope.assertViewports({baseline:{}}, custom));
+	scope.assertViewports({baseline:{viewports:custom.viewports}}, custom);
 	const file = path.join(root, 'queue.json'), order = [];
 	let release;
 	const queue = new JobQueue(file, input => new Promise(resolve => { order.push(input.url); release = () => resolve({ id: input.url, state: 'done' }); }));
