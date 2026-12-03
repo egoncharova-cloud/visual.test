@@ -997,7 +997,7 @@ let referenceExists = false;
 let isAdminUser = false;
 
 /* Ссылки на кнопки — нужны для удаления при перерисовке */
-const buttons = { project: null, reference: null, test: null, report: null };
+const buttons = { project: null, reference: null, test: null, report: null, advanced: null };
 
 /**
  * Удалить все кнопки блока.
@@ -1010,6 +1010,14 @@ const clearButtons = () => {
 	buttons.reference = null;
 	buttons.test = null;
 	buttons.report = null;
+	buttons.advanced = null;
+};
+
+/* Расширенная проверка всего сайта живёт отдельным интерфейсом на том же
+ * HTTPS-origin. Она доступна администраторам независимо от наличия старого
+ * backstop.json у проекта. */
+const openAdvancedCheck = () => {
+	window.open(`${API_HOST}/visual/`, '_blank', 'noopener,noreferrer');
 };
 
 /**
@@ -1056,12 +1064,14 @@ const renderUI = () => {
 
 	if (!configExists) {
 		buttons.project = addBtn('Создать проект', addProject);
+		buttons.advanced = addBtn('Проверить весь сайт', openAdvancedCheck, 'green');
 		return;
 	}
 
 	buttons.project = addBtn('Настроить проект', setupProject);
 	if (isAdmin()) {
 		buttons.reference = addBtn('Создать референс', createReference);
+		buttons.advanced = addBtn('Проверить весь сайт', openAdvancedCheck, 'green');
 	}
 	if (referenceExists) {
 		buttons.test = addBtn('Проверить визуально', startTest, 'green');

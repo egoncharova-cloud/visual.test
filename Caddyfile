@@ -34,6 +34,27 @@
 		reverse_proxy docs:80
 	}
 
+	# Расширенная проверка всего сайта. Интерфейс открыт под /visual/, а его
+	# API и файлы отчётов оставлены на собственных незанятых путях.
+	@visual_root path /visual
+	redir @visual_root /visual/ 302
+
+	handle_path /visual/* {
+		reverse_proxy visual:43127
+	}
+
+	handle /api/* {
+		reverse_proxy visual:43127
+	}
+
+	handle /files/* {
+		reverse_proxy visual:43127
+	}
+
+	handle /report-acceptance.js {
+		reverse_proxy visual:43127
+	}
+
 	# API, статика отчётов и всё остальное
 	handle {
 		reverse_proxy api:5555

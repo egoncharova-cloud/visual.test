@@ -10,6 +10,7 @@
   - Собирается в Docker (`backend/Dockerfile`: `node:20` + системные библиотеки Chromium + `npx playwright install`).
   - `backend/storage/` монтируется в контейнер как `/storage` (bind mount `${STORAGE_HOST_DIR}:${STORAGE_DIR}`) и содержит рантайм-данные: `sites/<name>/backstop.json`, `results/<name>/{ref,test,report,json_report,reports/<timestamp>}`.
 - `frontend/vrt_main.js` — userscript-подобный скрипт для страницы проекта Redmine. Вставляет кнопки в `.attributes .actions` (соседний блок — `#main-menu .issues.selected`), имя проекта берётся из `href` по regex `/^\/projects\/([^\/]+)\//`.
+	- Для администраторов добавлена кнопка «Проверить весь сайт»: открывает отдельный интерфейс `/visual/`.
   - **Права на кнопки** определяются по ID пользователя из блока `#loggedas` (`<a class="user active" href="/users/120">`). Список админов приходит из `.env` (`VRT_ADMIN_IDS`, через запятую) и подставляется в скрипт через envsubst — правится без пересборки. Админы видят все кнопки («Создать/Настроить проект», «Создать референс», «Проверить визуально»). Остальные — только «Проверить визуально» и «Открыть отчёт» (после прогона), и только если у проекта есть конфиг и создан референс; без конфига — сообщение «Визуальное тестирование не доступно, обратитесь к руководителю для подключения».
   - **Отладка прав**: в консоли браузера `vrtIAmAdmin(true/false)` — включает/выключает админские кнопки для текущей страницы. Работает только если текущий пользователь есть в `VRT_ADMIN_IDS`; не-админы не могут включить себе админские кнопки.
   - **Раздаётся сервисом `frontend`** (`frontend/docker/`: `nginx:alpine` + `envsubst`), наружу — через прокси по `https://autotests.altera-test.ru/vrt_main.js`. В Redmine подключается этот адрес.
@@ -17,6 +18,7 @@
   - Значения приходят из `.env` в корне. `VRT_API_HOST` собирается в compose как `https://${DOMAIN}` — домен вводится один раз. Смена значения в `.env` требует `docker compose up -d frontend`; правка самого `vrt_main.js` — нет.
   - Плейсхолдеры `${VRT_*}` в `vrt_main.js:1` при открытии файла напрямую с диска остаются строками — это ожидаемо, в браузер попадает уже подставленная версия.
 - `docs/` — документация сервиса на **docsify 4**, отдаётся nginx-контейнером `docs` с basic-auth, наружу доступна на `https://autotests.altera-test.ru/docs/`.
+- `backend/api/visual-check/` — расширенная проверка всего сайта. Запускается отдельным compose-сервисом `visual` из того же backend-образа, доступна на `/visual/`, данные хранит в `/storage/visual-check`. Старые `/storage/sites` и `/storage/results` не меняет. Очереди нет: одновременно выполняется одна задача этого режима.
 
 ## Сервисы compose и порты
 
@@ -24,6 +26,7 @@
 |---|---|---|---|
 | `proxy` (caddy:2-alpine) | 443 | 443 | Единственный открытый порт. Сертификат Let's Encrypt выпускается и обновляется автоматически |
 | `api` | 5555 | `127.0.0.1:5555` | Порт наружу не публикуется — иначе доступен по `http://` и провоцирует смешанный контент |
+| `visual` | 43127 | `127.0.0.1:43127` | Проверка всего сайта; основной путь — `/visual/` |
 | `frontend` | 80 | `127.0.0.1:15555` | Отладка |
 | `docs` | 80 | `127.0.0.1:5050` | Отладка, основной путь — `/docs/` |
 
@@ -35,6 +38,8 @@
 | `/mbo_main.js` | — | `redir` на `/vrt_main.js` — временный, пока страница проекта в Redmine не переведена на новый адрес; после перевода строку убрать |
 | `/docs` | — | `redir` на `/docs/` |
 | `/docs/*` | `docs:80` | `handle_path` срезает префикс `/docs` |
+| `/visual/*` | `visual:43127` | `handle_path` срезает префикс `/visual` |
+| `/api/*`, `/files/*`, `/report-acceptance.js` | `visual:43127` | API, отчёты и принятие отдельной страницы расширенного режима |
 | всё остальное (`/`, `/site/*`, `/results/*`) | `api:5555` | `handle` |
 
 - В Caddy `redir` отрабатывает раньше `handle` (порядок директив, а не порядок строк), поэтому временный редирект старого пути не конфликтует с `handle /vrt_main.js`: у него точный матч по пути.
@@ -70,6 +75,7 @@ cd backend/api && npm install      # локально, только если з�
 |---|---|
 | `frontend/vrt_main.js`, `docs/*.md`, `docs/index.html` | ничего: bind mount, контейнер подхватывает сам, в браузере Ctrl+F5 |
 | `backend/api/service.js` | `docker compose up -d --build api` — код в образе, без `--build` правка не видна |
+| `backend/api/visual-check/*` | `docker compose up -d --build visual` |
 | `frontend/docker/*`, `docs/docker/*` | `docker compose up -d --build <сервис>` |
 | `Caddyfile` | `docker compose restart proxy` |
 | `docker-compose.yml` | `docker compose up -d` |

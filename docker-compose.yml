@@ -13,6 +13,7 @@ services:
     image: caddy:2-alpine
     depends_on:
       - api
+      - visual
       - frontend
       - docs
     # Caddy читает {$DOMAIN} и {$ACME_EMAIL} прямо из окружения, поэтому
@@ -48,6 +49,21 @@ services:
       # Только для локальной проверки и отладки, снаружи недоступно
       - "127.0.0.1:${PORT:-5555}:${PORT:-5555}"
     # Поднимать после падения и после перезагрузки хоста; docker compose stop отключает
+    restart: unless-stopped
+
+  visual:
+    # Расширенный режим проверки всего сайта. Использует тот же образ и
+    # Chromium, что API, но отдельный процесс и отдельный каталог данных.
+    build: ./backend
+    working_dir: /app
+    command: ["node", "visual-check/app/server.cjs"]
+    environment:
+      VISUAL_CHECK_PORT: "43127"
+      VISUAL_CHECK_STORAGE: "${STORAGE_DIR:-/storage}/visual-check"
+    volumes:
+      - "${STORAGE_HOST_DIR:-./backend/storage}:${STORAGE_DIR:-/storage}"
+    ports:
+      - "127.0.0.1:${VISUAL_PORT:-43127}:43127"
     restart: unless-stopped
 
   frontend:

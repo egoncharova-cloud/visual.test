@@ -12,6 +12,7 @@ docker compose up -d --build
 |---|---|---|---|
 | `proxy` | 443 | `443` | `curl -I https://autotests.altera-test.ru/` |
 | `api` | 5555 | `127.0.0.1:5555` | `curl http://127.0.0.1:5555/` |
+| `visual` | 43127 | `127.0.0.1:43127` | `curl http://127.0.0.1:43127/api/health` |
 | `frontend` | 80 | `127.0.0.1:15555` | `curl http://127.0.0.1:15555/vrt_main.js` |
 | `docs` | 80 | `127.0.0.1:5050` | `curl -u <user>:<pass> http://127.0.0.1:5050/` |
 
@@ -48,8 +49,9 @@ docker compose up -d --build
 | `ACME_EMAIL` | — | proxy | Почта для аккаунта Let's Encrypt. Обязательна: без неё Caddy не стартует |
 | `HTTPS_PORT` | `443` | proxy | Порт, который публикуется наружу |
 | `PORT` | `5555` | api | Порт HTTP-сервера. Пробрасывается и внутрь контейнера, и на `127.0.0.1` |
-| `STORAGE_DIR` | `/storage` | api | Точка монтирования хранилища внутри контейнера. Из неё собираются `SITES_DIR` и `RESULTS_DIR` |
-| `STORAGE_HOST_DIR` | `./backend/storage` | api | Путь к хранилищу на хосте для bind mount. Данные лежат именно здесь, менять без переноса нельзя |
+| `STORAGE_DIR` | `/storage` | api, visual | Точка монтирования хранилища внутри контейнера. Расширенный режим использует подкаталог `visual-check` |
+| `STORAGE_HOST_DIR` | `./backend/storage` | api, visual | Путь к хранилищу на хосте для bind mount. Данные лежат именно здесь, менять без переноса нельзя |
+| `VISUAL_PORT` | `43127` | visual | Отладочный порт расширенного режима на `127.0.0.1` |
 | `CORS_ORIGIN` | `https://seo3.altera` | api | Список разрешённых origin через запятую. `*` — пустить всех |
 | `SEO3_TOKEN` | — | api | Ключ API пользователя Redmine для комментариев в задачах. Без него комментарии не публикуются, сама проверка работает |
 | `REDMINE_URL` | `https://seo3.altera` | api | Адрес инсталляции Redmine для комментариев. Даёт имя сайта: из него берутся Host, SNI и путь. Отличается от `CORS_ORIGIN` только если комментарии идут в другой Redmine |
@@ -70,6 +72,7 @@ ACME_EMAIL=admin@altera-test.ru
 HTTPS_PORT=443
 
 PORT=5555
+VISUAL_PORT=43127
 STORAGE_DIR=/storage
 STORAGE_HOST_DIR=./backend/storage
 CORS_ORIGIN=https://seo3.altera

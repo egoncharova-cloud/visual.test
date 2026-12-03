@@ -4,6 +4,7 @@
 	"private": true,
 	"dependencies": {
 		"express": "^4.19.2",
-		"backstopjs": "^6.3.2"
+		"backstopjs": "^6.3.2",
+		"pngjs": "^7.0.0"
 	}
 }
